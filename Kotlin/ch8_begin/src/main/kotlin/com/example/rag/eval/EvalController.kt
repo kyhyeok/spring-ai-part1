@@ -41,19 +41,19 @@ class EvalController(
         @RequestParam(defaultValue = "0.0") threshold: Double,
         @RequestParam(required = false) chunkSize: Int?,
         @RequestParam(required = false) category: String?,
-    ): Map<String, Any>? = null
+    ): Map<String, Any> = tuningService.search(q, topK, threshold, chunkSize, category)
 
     // S9
     @GetMapping("/api/rag/ask")
     fun ask(@RequestParam q: String): Map<String, Any> {
-
-        // 값이 아직 비어 있다(null). Java Map.of는 null 값을 받지 않아 NPE(500)가 나므로,
-        // 같은 동작을 위해 이 빈자리에서는 mapOf 대신 java.util.Map.of를 쓴다
-        return java.util.Map.of<String, Any>(
-            "question", null,
-            "answer", null,
-            "evidenceCount", null,
-            "contextTokensApprox", null,
+        val r = ragService.ask(q)
+        // mapOf는 JSON 키가 선언 순서로 고정된다 (Java Map.of는 실행마다 순서가 다를 수 있음, 내용은 같음)
+        return mapOf(
+            "question" to r.question,
+            // content()가 @Nullable — 답변이 null이면 Java Map.of처럼 500 (원인 메시지와 함께 실패)
+            "answer" to checkNotNull(r.answer) { "LLM 답변(content)이 null입니다" },
+            "evidenceCount" to r.evidences.size,
+            "contextTokensApprox" to r.contextTokensApprox,
         )
     }
 

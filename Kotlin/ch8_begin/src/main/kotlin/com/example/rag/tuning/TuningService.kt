@@ -105,11 +105,24 @@ class TuningService(
         chunkSize: Int?,
         category: String?,
     ): Map<String, Any> {
-        val req: SearchRequest.Builder? = null
+        val req = SearchRequest.builder()
+            .query(question)
+            .topK(topK)
+            .similarityThreshold(threshold)
 
         val filters = mutableListOf<String>()
+        if (chunkSize != null) {
+            filters += "chunkSize == '$chunkSize'"
+        }
+        // Java isBlank()와 같은 기준 (Kotlin isBlank()는 NBSP 등도 공백으로 봐서 필터 적용 여부가 달라짐)
+        if (category != null && !category.all(Character::isWhitespace)) {
+            filters += "category == '$category'"
+        }
+        if (filters.isNotEmpty()) {
+            req.filterExpression(filters.joinToString(" && "))
+        }
 
-        val found = vectorStore.similaritySearch(req!!.build())
+        val found = vectorStore.similaritySearch(req.build())
 
         // mapOf는 JSON 키가 선언 순서로 고정된다 (Java Map.of는 실행마다 순서가 다를 수 있음, 내용은 같음)
         return mapOf(

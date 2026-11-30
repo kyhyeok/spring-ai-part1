@@ -26,11 +26,16 @@ class RagService(
 
     /** 검색 + 생성. 사용된 근거를 함께 반환한다. */
     fun ask(question: String): RagResult {
-        val searchRequestBuilder: SearchRequest.Builder? = null
+        val searchRequest = SearchRequest.builder()
+            .query(question)
+            .topK(topK)
+            .similarityThreshold(threshold)
+            .filterExpression("chunkSize == '$activeChunkSize'")
+            .build()
 
-        val docs: List<Document>? = null
+        val docs = vectorStore.similaritySearch(searchRequest)
 
-        if (docs!!.isEmpty()) {
+        if (docs.isEmpty()) {
             return RagResult(question, "제공된 문서에서 확인할 수 없습니다.", emptyList(), 0)
         }
 
