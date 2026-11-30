@@ -100,9 +100,21 @@ public class TuningService {
 	/** 검색 파라미터 실험 (교안 8장 3절) */
 	public Map<String, Object> search(String question, int topK, double threshold,
 		Integer chunkSize, String category) {
-		SearchRequest.Builder req = null;
+		SearchRequest.Builder req = SearchRequest.builder()
+			.query(question)
+			.topK(topK)
+			.similarityThreshold(threshold);
 
 		List<String> filters = new ArrayList<>();
+		if (chunkSize != null) {
+			filters.add("chunkSize == '" + chunkSize + "'");
+		}
+		if (category != null && !category.isBlank()) {
+			filters.add("category == '" + category + "'");
+		}
+		if (!filters.isEmpty()) {
+			req.filterExpression(String.join(" && ", filters));
+		}
 
 		List<Document> found = vectorStore.similaritySearch(req.build());
 

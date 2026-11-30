@@ -49,18 +49,18 @@ public class EvalController {
                                       @RequestParam(defaultValue = "0.0") double threshold,
                                       @RequestParam(required = false) Integer chunkSize,
                                       @RequestParam(required = false) String category) {
-        return null;
+        return tuningService.search(q, topK, threshold, chunkSize, category);
     }
 
     // S9
     @GetMapping("/api/rag/ask")
     public Map<String, Object> ask(@RequestParam String q) {
-
-        return Map.of(
-                "question", null,
-                "answer", null,
-                "evidenceCount", null,
-                "contextTokensApprox", null);
+		RagService.RagResult r = ragService.ask(q);
+		return Map.of(
+                "question", r.question(),
+                "answer", r.answer(),
+                "evidenceCount", r.evidences().size(),
+                "contextTokensApprox", r.contextTokensApprox());
     }
 
     // S10
