@@ -24,14 +24,14 @@ class EvalController(
 
     // S6
     @PostMapping("/api/tuning/ingest-all")
-    fun ingestAll(): Map<String, Any>? = null
+    fun ingestAll(): Map<String, Any> = tuningService.ingestAll()
 
     // S6
     @GetMapping("/api/tuning/compare")
     fun compare(
         @RequestParam q: String,
         @RequestParam(defaultValue = "2") topK: Int,
-    ): Map<String, Any>? = null
+    ): Map<String, Any> = tuningService.compare(q, topK)
 
     // S9
     @GetMapping("/api/tuning/search")
