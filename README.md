@@ -169,7 +169,8 @@ ch6 Kotlin에서 추가로 다듬은 점 (출력은 Java와 동일):
 |---|---|
 | `@Bean ObjectMapper objectMapper()` → `new ObjectMapper()` (Jackson 2) | `jacksonObjectMapper()` — `EvaluationSet`을 data class로 두면 생성자로 역직렬화해야 해서 Kotlin 모듈을 붙임. 이 빈은 평가 세트를 읽을 때만 쓰이고 MVC 응답은 Jackson 3라 응답에는 영향 없음. `jackson-module-kotlin` 2.21.7은 Java에도 openai-java 경유로 이미 들어 있음 |
 | `record EvaluationSet(...)` / `record EvalQuestion(...)` | data class — 코드에서 읽지 않는 `description`·`document`와 trap 문항의 `expectedSource`만 nullable. `id`·`type`·`question`은 non-null이라 평가 세트 JSON에서 빠지면 Kotlin은 기동 실패 (Java는 null을 담고 기동) |
-| 빈자리 `Map.of("question", null, ...)` (`/api/rag/ask`) | `java.util.Map.of(...)`를 그대로 씀 — Kotlin `mapOf`는 null 값을 받아 200이 되므로, Java처럼 NPE(500)가 나도록 이 빈자리에서만 Java API를 씀 |
+| `Map.of("question", r.question(), "answer", r.answer(), ...)` (`/api/rag/ask`) | `mapOf(...)` + `checkNotNull(r.answer)` — `content()`가 `@Nullable`이라 답변이 null이면 Java `Map.of`의 NPE처럼 500. 예외 메시지에는 사용자 입력을 넣지 않음. OpenAI 응답의 `content`가 null이어도 Spring AI가 `""`로 바꿔 받아 실제로는 이 경로를 타지 않음 (모의 서버로 확인) |
+| `category != null && !category.isBlank()` (`/api/tuning/search`) | `!category.all(Character::isWhitespace)` — Kotlin `isBlank()`는 NBSP(U+00A0)·U+2007·U+202F도 공백으로 봐서 category 필터 적용 여부가 Java와 달라지므로 Java 기준으로 맞춤 (ch7 `/search`와 같은 관례) |
 | `docs.stream().map(Document::getText).collect(Collectors.joining("\n---\n"))` (`RagService`) | `docs.map { it.text }.joinToString("\n---\n")` — `getText()`가 `@Nullable`인데, Java `joining`처럼 텍스트가 없으면 `"null"`로 이어 붙임 (Java가 NPE를 내지 않는 자리라 ch6·ch7처럼 `checkNotNull`로 실패시키지 않음) |
 | `r.answer().contains(NOT_FOUND_MARKER)` — 답변이 null이면 NPE (`run()`) | `checkNotNull(r.answer)` 뒤 `NOT_FOUND_MARKER in answer` — 같은 자리에서 원인 메시지와 함께 실패. `RagResult.answer`는 `content()`가 `@Nullable`이라 `String?` |
 | `Arrays.stream(csv.split(",")).map(String::trim).map(Integer::parseInt)` (`rag.chunk-sizes`) | `Pattern.split` + `trim { it <= ' ' }.toInt()` — Kotlin `split`은 끝의 빈 항목을 남기고 `trim()`은 NBSP까지 지우므로 Java 규칙으로 맞춤 (끝 쉼표는 무시, 빈 값·빈 항목·NBSP는 둘 다 기동 실패) |
@@ -366,13 +367,13 @@ ch7의 엔드포인트는 모두 동작합니다. `http/rag.http`에서 IntelliJ
 |---|---|---|
 | POST | `/api/tuning/ingest-all` | 사내 규정 문서를 청크 크기별(`rag.chunk-sizes`=200·500·1000 토큰)로 나눠 적재. 청크마다 `chunkSize` 메타데이터를 붙여 같은 테이블 안에서 구분. 크기별 `{"chunks", "avgChars"}` 반환 (기본 설정에서 11·4·2개) |
 | GET | `/api/tuning/compare?q=...&topK=2` | 같은 질문으로 청크 크기별 검색 결과를 나란히 비교 (LLM 호출 없음). 크기별 `[{"score", "chars", "text"}]`와 `_hint` 반환 |
-| GET | `/api/tuning/search?q=...&topK=4&threshold=0.0&chunkSize=...&category=...` | 검색 파라미터 실험 — topK·유사도 임계값·메타데이터 필터 (`chunkSize`·`category`는 선택) |
-| GET | `/api/rag/ask?q=...` | 현재 설정(`rag.active-chunk-size`·`top-k`·`similarity-threshold`)으로 질의응답. 근거 수와 근거 토큰 근사치를 함께 반환 |
+| GET | `/api/tuning/search?q=...&topK=4&threshold=0.0&chunkSize=...&category=...` | 검색 파라미터 실험 — topK·유사도 임계값·메타데이터 필터 (`chunkSize`·`category`는 선택, 함께 주면 `&&`로 묶음). LLM 호출 없음. `{"question", "params", "hitCount", "hits": [{"score", "text"}]}` 반환 |
+| GET | `/api/rag/ask?q=...` | 현재 설정(`rag.active-chunk-size`·`top-k`·`similarity-threshold`)으로 질의응답. `q`만 받고, 검색 설정은 `application.yml`의 `rag.*`로 바꿉니다. 근거가 없으면 LLM을 부르지 않고 「제공된 문서에서 확인할 수 없습니다.」를 반환. `{"question", "answer", "evidenceCount", "contextTokensApprox"}` 반환 |
 | POST | `/api/eval/run` | 평가 세트(`eval/evaluation-set.json`, 일반 9·경계 3·함정 3문항) 전체 실행 → 전체·유형별 통과율, 평균 근거 토큰, 실패 문항 리포트 |
 
 `topK`·`threshold`는 생략하면 위 예시 값이 기본값으로 쓰입니다.
-`/api/tuning/ingest-all`·`/api/tuning/compare`는 동작합니다. `http/tuning.http`에서 IntelliJ HTTP Client로 바로 호출해 볼 수 있습니다.
-나머지는 아직 begin 코드 상태라(실습하며 채움) `/api/rag/ask`는 500, `/api/tuning/search`·`/api/eval/run`은 200 빈 응답입니다.
+`/api/eval/run`을 뺀 엔드포인트는 모두 동작합니다. `http/tuning.http`(적재·비교·검색)와 `http/rag.http`(질의응답)에서 IntelliJ HTTP Client로 바로 호출해 볼 수 있습니다.
+`/api/eval/run`은 아직 begin 코드 상태라(실습하며 채움) 200 빈 응답입니다.
 `/ingest-all`은 호출할 때마다 같은 청크를 새 id로 다시 저장합니다(중복 적재). 처음부터 다시 하려면 ch8 폴더에서 `docker compose exec pgvector psql -U rag -d ragdb -c "TRUNCATE vector_store"`로 비우세요.
 
 ## 참고
