@@ -41,3 +41,40 @@ GET {{host}}/api/tuning/compare?q=일주일 넘게 아파서 쉬면 월급은 �
 
 ### 문서에 없는 내용 - 주차장 규정은 없다: 점수를 위 질문들과 비교해 본다
 GET {{host}}/api/tuning/compare?q=회사 주차장은 몇 대까지 수용할 수 있나요?
+
+
+### ── ③ 검색 파라미터 실험 (S9) ─────────────────────────────
+# ①을 먼저 실행해야 결과가 나온다. LLM 호출 없음, 질문 임베딩 1회.
+# 파라미터: topK(기본 4), threshold(유사도 하한, 기본 0.0), chunkSize·category(메타데이터 필터, 선택)
+# 응답: { question, params: { topK, threshold, chunkSize, category }, hitCount, hits: [{ score, text }] }
+# chunkSize를 주지 않으면 200·500·1000 청크가 한꺼번에 검색된다.
+
+### 기본값 (EvalController#search) - topK 4, threshold 0.0, 필터 없음
+GET {{host}}/api/tuning/search?q=재택근무는 주 며칠까지 할 수 있나요?
+
+### topK - 1건만
+GET {{host}}/api/tuning/search?q=재택근무는 주 며칠까지 할 수 있나요?&topK=1
+
+### topK - 8건: 순위가 내려갈수록 score가 낮아지고 관련 없는 청크가 섞이는지 본다
+GET {{host}}/api/tuning/search?q=재택근무는 주 며칠까지 할 수 있나요?&topK=8
+
+### threshold - 유사도 하한을 올리면 score가 그보다 낮은 청크가 빠져 hitCount가 줄어든다
+GET {{host}}/api/tuning/search?q=재택근무는 주 며칠까지 할 수 있나요?&threshold=0.5
+
+### threshold - 너무 높이면 관련 있는 청크까지 빠져 hitCount가 0이 될 수 있다
+GET {{host}}/api/tuning/search?q=재택근무는 주 며칠까지 할 수 있나요?&threshold=0.9
+
+### 메타데이터 필터 - chunkSize=500만 (rag.active-chunk-size와 같은 크기)
+GET {{host}}/api/tuning/search?q=재택근무는 주 며칠까지 할 수 있나요?&chunkSize=500
+
+### 메타데이터 필터 - category=인사규정 (①에서 적재한 청크는 모두 인사규정)
+GET {{host}}/api/tuning/search?q=재택근무는 주 며칠까지 할 수 있나요?&category=인사규정
+
+### 메타데이터 필터 - 없는 category: 본문에 「복리후생」이 있어도 메타데이터가 다르면 걸리지 않아 hitCount 0
+GET {{host}}/api/tuning/search?q=재택근무는 주 며칠까지 할 수 있나요?&category=복리후생
+
+### 필터 조합 - chunkSize와 category를 함께 주면 && 로 묶인다
+GET {{host}}/api/tuning/search?q=휴가 내려면 언제까지 신청하고 누구 승인을 받아야 하나요?&chunkSize=200&category=인사규정&topK=3
+
+### 문서에 없는 내용 - threshold를 주면 관련 없는 청크가 걸러지는지 본다
+GET {{host}}/api/tuning/search?q=회사 주차장은 몇 대까지 수용할 수 있나요?&threshold=0.3
