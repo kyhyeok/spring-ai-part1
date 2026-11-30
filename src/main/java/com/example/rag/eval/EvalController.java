@@ -32,14 +32,14 @@ public class EvalController {
     // S6
     @PostMapping("/api/tuning/ingest-all")
     public Map<String, Object> ingestAll() {
-        return null;
+        return tuningService.ingestAll();
     }
 
     // S6
     @GetMapping("/api/tuning/compare")
     public Map<String, Object> compare(@RequestParam String q,
                                        @RequestParam(defaultValue = "2") int topK) {
-        return null;
+        return tuningService.compare(q, topK);
     }
 
     // S9
