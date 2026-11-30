@@ -107,7 +107,7 @@ public class TuningService {
 
 		List<String> filters = new ArrayList<>();
 		if (chunkSize != null) {
-			filters.add("chunksSize == '" + chunkSize + "'");
+			filters.add("chunkSize == '" + chunkSize + "'");
 		}
 		if (category != null && !category.isBlank()) {
 			filters.add("category == '" + category + "'");

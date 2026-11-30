@@ -59,7 +59,7 @@ public class EvalController {
 		return Map.of(
                 "question", r.question(),
                 "answer", r.answer(),
-                "evidenceCount", r.evidences(),
+                "evidenceCount", r.evidences().size(),
                 "contextTokensApprox", r.contextTokensApprox());
     }
 
