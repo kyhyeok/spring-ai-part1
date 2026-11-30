@@ -21,20 +21,22 @@ POST {{host}}/api/tuning/ingest-all
 ### 청크 크기별 비교 (EvalController#compare) - topK 기본값 2, 인사규정 제5조: 주 2일
 GET {{host}}/api/tuning/compare?q=재택근무는 주 며칠까지 할 수 있나요?
 
-### 청크 크기별 비교 (EvalController#compare) - topK 기본값 3
+### 청크 크기별 비교 (EvalController#compare) - topK=3 지정, 인사규정 제12조 ①: 15일
 GET {{host}}/api/tuning/compare?q=연차는 며칠인가요?&topK=3
 
 ### 청크 크기별 비교 - topK 지정
-# chunkSize_1000은 청크가 2개뿐이라 topK=3이어도 2건만 나온다
+# chunkSize_1000은 청크가 2개뿐이라 topK=3이어도 최대 2건만 나온다
 GET {{host}}/api/tuning/compare?q=재택근무는 주 며칠까지 할 수 있나요?&topK=3
 
 ### 긴 조항 - 제12조 ④ 신청 기한·승인권자: 작은 청크에서 조항이 끊기는지 본다
 GET {{host}}/api/tuning/compare?q=휴가 내려면 언제까지 신청하고 누구 승인을 받아야 하나요?
 
-### 목록형 조항 - 제13조 경조 휴가: 작은 청크는 항목만, 큰 청크는 다른 조항까지 섞이는지 본다
+### 목록형 조항 - 제13조 경조 휴가: 청크 경계에 따라 항목이 어떻게 갈리는지 본다
+# 기본 설정 기준: 200은 제13조가 한 청크에 온전히 들어간다 (앞에 제12조 ④가 붙음).
+# 500은 제목 「제13조(경조 휴가)」와 항목 ①~⑤가, 1000은 ①~③과 ④~⑤가 서로 다른 청크로 갈린다.
 GET {{host}}/api/tuning/compare?q=본인 결혼 시 경조휴가는 며칠인가요?
 
-### 여러 조항에 걸친 질문 - 제14조 병가 ①~③
+### 한 조문의 여러 항 - 제14조 병가 ②·③ (진단서, 기간별 급여 비율): 모든 크기에서 한 청크에 들어 있다
 GET {{host}}/api/tuning/compare?q=일주일 넘게 아파서 쉬면 월급은 얼마나 나오나요?&topK=3
 
 ### 문서에 없는 내용 - 주차장 규정은 없다: 점수를 위 질문들과 비교해 본다
