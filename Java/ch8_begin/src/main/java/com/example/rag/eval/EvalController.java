@@ -66,6 +66,6 @@ public class EvalController {
     // S10
     @PostMapping("/api/eval/run")
     public EvaluationService.Report runEvaluation() {
-        return null;
+        return evaluationService.run();
     }
 }

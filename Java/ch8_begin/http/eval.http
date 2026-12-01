@@ -1,0 +1,28 @@
+@host = http://localhost:8080
+
+### ── RAG 평가 (S10) ─────────────────────────────────────────
+# tuning.http의 ① 청크 크기별 적재를 먼저 실행해야 한다.
+#   적재 전에 실행하면 검색 결과가 없어 모든 문항이 "제공된 문서에서 확인할 수 없습니다."로 답한다
+#   → 함정(trap) 3문항만 통과하고 나머지 12문항은 "검색 실패"로 떨어진다.
+# 평가 세트: src/main/resources/eval/evaluation-set.json (일반 9 / 경계 3 / 함정 3, 총 15문항)
+# 문항마다 현재 설정(rag.active-chunk-size=500, top-k=4, similarity-threshold=0.0)으로 rag.http와 같은 RAG 질의응답을 실행하고 판정한다.
+#   - 함정 문항(answerable=false): "확인할 수 없습니다"라고 답해야 통과 (환각 억제)
+#   - 답할 수 있는 문항인데 "확인할 수 없습니다"라고 답함: 실패 (검색 실패)
+#   - 그 밖: RelevancyEvaluator(LLM-as-a-Judge)가 질문·근거·답변의 관련성을 판정
+# OpenAI 호출: 문항마다 질문 임베딩 1회 + 근거가 있으면 채팅 1회 + 심판 판정이 필요하면 채팅 1회 더
+#   (최대 임베딩 15회, 채팅 27회)
+# 15문항을 차례로 돌리므로 IntelliJ HTTP Client의 기본 응답 대기 시간(60초)을 넘길 수 있어 @timeout을 늘려 둔다.
+# 응답:
+#   overallPassRate        "통과/전체 (%)"
+#   passRateByType         { general, boundary, trap } 마다 "통과/전체 (%)" (해당 유형 문항이 없으면 "-")
+#   avgContextTokensApprox 문항별 근거 토큰 근사치(근거 글자 수 / 2)의 평균 - 컨텍스트 비용 지표
+#   failedIds              실패한 문항 id 목록 - 이전 실행과 비교해 회귀를 찾는다
+#   items                  [{ id, type, question, pass, note, contextTokensApprox, answerPreview(120자) }]
+#   hint
+# 설정을 바꿔 Before/After를 비교하려면 application.yml의 rag.* 값을 바꾸거나
+# 실행 인자(예: --rag.top-k=2 --rag.similarity-threshold=0.3)로 주고 앱을 다시 띄운 뒤 호출한다 (RagService가 시작할 때 값을 읽는다).
+# rag.active-chunk-size는 ①에서 적재한 크기(200/500/1000) 중 하나여야 검색 결과가 나온다.
+
+### 평가 세트 전체 실행 (EvalController#runEvaluation)
+# @timeout 5 m
+POST {{host}}/api/eval/run
