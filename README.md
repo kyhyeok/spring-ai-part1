@@ -176,7 +176,9 @@ ch6 Kotlin에서 추가로 다듬은 점 (출력은 Java와 동일):
 | `Arrays.stream(csv.split(",")).map(String::trim).map(Integer::parseInt)` (`rag.chunk-sizes`) | `Pattern.split` + `trim { it <= ' ' }.toInt()` — Kotlin `split`은 끝의 빈 항목을 남기고 `trim()`은 NBSP까지 지우므로 Java 규칙으로 맞춤 (끝 쉼표는 무시, 빈 값·빈 항목·NBSP는 둘 다 기동 실패) |
 | 시스템 프롬프트 텍스트 블록 — 닫는 `"""`가 마지막 줄 끝에 붙음 (`RagService`) | `"""...""".trimIndent()` — 끝 줄바꿈이 없으므로 ch7과 달리 `+ "\n"`을 붙이지 않음. 글자 단위로 Java와 같음 |
 | `Map.of(...)` 응답, `preview(d.getText())` (`/api/tuning/search`) | `mapOf(...)` — JSON 키 순서가 선언 순서로 고정 (Java는 실행마다 다름, 내용은 같음). `preview(d.requireText())` — `checkNotNull`을 감싼 확장 함수로, ch7과 같은 관례 (Java는 같은 자리에서 NPE) |
-| `chunks.stream().mapToInt(d -> d.getText().length()).average().orElse(0)` + `Math.round` (`ingestAll`) | 빈 목록이면 `0L`, 아니면 `average().roundToLong()` — Kotlin `average()`는 빈 목록에서 NaN이고 `roundToLong()`은 NaN에서 예외라, 분기로 Java 결과(0)와 맞춤 |
+| `chunks.stream().mapToInt(d -> d.getText().length()).average().orElse(0)` + `Math.round` (`ingestAll`), `items.stream().mapToInt(ItemResult::contextTokensApprox).average().orElse(0)` + `Math.round` (`summarize`) | 빈 목록이면 0, 아니면 `average().roundToLong()` — Kotlin `average()`는 빈 목록에서 NaN이고 `roundToLong()`은 NaN에서 예외라, 분기로 Java 결과(0)와 맞춤. .5 올림 방향은 `Math.round`와 같음 |
+| `new LinkedHashMap<>()` + `for` + `put` (`summarize`의 유형별 통과율) | `listOf("general", "boundary", "trap").associateWith { ... }` — `associateWith`가 `LinkedHashMap`을 돌려줘 JSON 키 순서가 Java와 같음 |
+| `List<String> failed = null` (begin) → 실패 문항 id 목록 (`Report.failedIds`) | begin의 `List<String>?`를 채운 뒤 `List<String>`으로 — 리포트가 늘 목록을 담음. `EvalController.runEvaluation()` 반환형도 `Report?` → `Report` |
 | `d.getText()`를 `chars`·`text`에서 두 번 읽음 (`compare`) | `requireText()`로 한 번 읽어 함께 씀 — `getText()`가 `@Nullable`이라 텍스트가 없으면 원인 메시지와 함께 실패 (Java는 같은 자리에서 NPE) |
 
 ch8 Kotlin에서 추가로 다듬은 점 (외부 동작은 Java와 동일):
@@ -369,11 +371,11 @@ ch7의 엔드포인트는 모두 동작합니다. `http/rag.http`에서 IntelliJ
 | GET | `/api/tuning/compare?q=...&topK=2` | 같은 질문으로 청크 크기별 검색 결과를 나란히 비교 (LLM 호출 없음). 크기별 `[{"score", "chars", "text"}]`와 `_hint` 반환 |
 | GET | `/api/tuning/search?q=...&topK=4&threshold=0.0&chunkSize=...&category=...` | 검색 파라미터 실험 — topK·유사도 임계값·메타데이터 필터 (`chunkSize`·`category`는 선택, 함께 주면 `&&`로 묶음). LLM 호출 없음. `{"question", "params", "hitCount", "hits": [{"score", "text"}]}` 반환 |
 | GET | `/api/rag/ask?q=...` | 현재 설정(`rag.active-chunk-size`·`top-k`·`similarity-threshold`)으로 질의응답. `q`만 받고, 검색 설정은 `application.yml`의 `rag.*`로 바꿉니다. 근거가 없으면 LLM을 부르지 않고 「제공된 문서에서 확인할 수 없습니다.」를 반환. `{"question", "answer", "evidenceCount", "contextTokensApprox"}` 반환 |
-| POST | `/api/eval/run` | 평가 세트(`eval/evaluation-set.json`, 일반 9·경계 3·함정 3문항) 전체 실행 → 전체·유형별 통과율, 평균 근거 토큰, 실패 문항 리포트 |
+| POST | `/api/eval/run` | 평가 세트(`eval/evaluation-set.json`, 일반 9·경계 3·함정 3문항) 전체 실행. 문항마다 위 `/api/rag/ask`와 같은 RAG를 돌리고, 함정 문항은 「확인할 수 없습니다」라고 답해야 통과, 답할 수 있는 문항은 `RelevancyEvaluator`(LLM-as-a-Judge)가 판정. `{"overallPassRate", "passRateByType", "avgContextTokensApprox", "failedIds", "items", "hint"}` 반환 |
 
 `topK`·`threshold`는 생략하면 위 예시 값이 기본값으로 쓰입니다.
-`/api/eval/run`을 뺀 엔드포인트는 모두 동작합니다. `http/tuning.http`(적재·비교·검색)와 `http/rag.http`(질의응답)에서 IntelliJ HTTP Client로 바로 호출해 볼 수 있습니다.
-`/api/eval/run`은 아직 begin 코드 상태라(실습하며 채움) 200 빈 응답입니다.
+ch8의 엔드포인트는 모두 동작합니다. `http/tuning.http`(적재·비교·검색), `http/rag.http`(질의응답), `http/eval.http`(평가 실행)에서 IntelliJ HTTP Client로 바로 호출해 볼 수 있습니다.
+`/api/eval/run`은 `/ingest-all`로 적재한 뒤 호출하세요. 적재 전에는 모든 문항이 「확인할 수 없습니다」로 답해 함정 3문항만 통과합니다. 한 번에 OpenAI를 최대 임베딩 15회·채팅 27회 부르고 시간이 걸려, `eval.http`는 응답 대기 시간을 5분으로 늘려 둡니다.
 `/ingest-all`은 호출할 때마다 같은 청크를 새 id로 다시 저장합니다(중복 적재). 처음부터 다시 하려면 ch8 폴더에서 `docker compose exec pgvector psql -U rag -d ragdb -c "TRUNCATE vector_store"`로 비우세요.
 
 ## 참고
