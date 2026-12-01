@@ -78,14 +78,14 @@ public class EvaluationService {
     }
 
     private Report summarize(List<ItemResult> items) {
-        long total = 0;
-        long passed = 0;
+        long total = items.size();
+        long passed = items.stream().filter(ItemResult::pass).count();
 
         Map<String, String> byType = new LinkedHashMap<>();
         for (String type : List.of("general", "boundary", "trap")) {
 			List<ItemResult> sub = items.stream().filter(i -> i.type().equals(type)).toList();
 			long p = sub.stream().filter(ItemResult::pass).count();
-			byType.put(type, sub.isEmpty() ? "-" : "%d/%d (%.0f%%)".formatted(passed, total, pct(p, sub.size())));
+			byType.put(type, sub.isEmpty() ? "-" : "%d/%d (%.0f%%)".formatted(p, sub.size(), pct(p, sub.size())));
 		}
 
         double avgTokens = items.stream().mapToInt(ItemResult::contextTokensApprox).average().orElse(0);
