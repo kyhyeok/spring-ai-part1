@@ -59,5 +59,5 @@ class EvalController(
 
     // S10
     @PostMapping("/api/eval/run")
-    fun runEvaluation(): EvaluationService.Report? = null
+    fun runEvaluation(): EvaluationService.Report = evaluationService.run()
 }

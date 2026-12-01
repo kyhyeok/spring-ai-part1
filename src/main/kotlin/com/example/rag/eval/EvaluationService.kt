@@ -10,6 +10,7 @@ import org.springframework.ai.evaluation.EvaluationResponse
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.core.io.Resource
 import org.springframework.stereotype.Service
+import kotlin.math.roundToLong
 
 /**
  * 평가 세트 기반 품질 측정 (교안 8장 6~9절)
@@ -46,45 +47,50 @@ class EvaluationService(
             when {
                 !q.answerable -> {
                     // 함정 문항: "확인할 수 없습니다"라고 답해야 통과
-
+                    pass = saidNotFound
+                    note = if (pass) "환각 억제 성공" else "근거 없이 답변함 (환각)"
                 }
                 saidNotFound -> {
                     // 답할 수 있어야 하는데 못 찾음 -> 검색 실패
-
+                    pass = false
+                    note = "검색 실패 (topK/threshold 확인 필요)"
                 }
                 else -> {
                     // LLM-as-a-Judge 로 관련성 판정
-                    val req: EvaluationRequest? = null // 평가에 필요한 입력값을 담는 객체
-                    val res: EvaluationResponse? = null // 평가 결과를 담는 객체
-
+                    val req: EvaluationRequest = EvaluationRequest(q.question, r.evidences, answer) // 평가에 필요한 입력값을 담는 객체
+                    val res: EvaluationResponse = relevancyEvaluator.evaluate(req) // 평가 결과를 담는 객체
+                    pass = res.isPass
+                    note = if (pass) "관련성 통과 (by LLM Judge)" else "관련성 미달 (동문서답)"
                 }
             }
 
-//            items.add(ItemResult(q.id, q.type, q.question, pass, note,
-//                    r.contextTokensApprox, preview(answer)))
-//            log.info("[{}] {} - {}", q.id, if (pass) "PASS" else "FAIL", note)
+            items += ItemResult(q.id, q.type, q.question, pass, note, r.contextTokensApprox, preview(answer))
+            log.info("[{}] {} - {}", q.id, if (pass) "PASS" else "FAIL", note)
         }
 
         return summarize(items)
     }
 
     private fun summarize(items: List<ItemResult>): Report {
-        val total = 0L
-        val passed = 0L
+        val total = items.size
+        val passed = items.count { it.pass }
 
-        val byType = mutableMapOf<String, String>()
-        for (type in listOf("general", "boundary", "trap")) {
-
+        // associateWith는 LinkedHashMap — 키 순서가 general, boundary, trap으로 고정 (Java LinkedHashMap과 같음)
+        val byType = listOf("general", "boundary", "trap").associateWith { type ->
+            val sub = items.filter { it.type == type }
+            val p = sub.count { it.pass }
+            if (sub.isEmpty()) "-" else "%d/%d (%.0f%%)".format(p, sub.size, pct(p, sub.size))
         }
 
-        val avgTokens = 0.0
-        val failed: List<String>? = null
+        // 문항이 없으면 0 (Java average().orElse(0)과 같음. Kotlin average()는 빈 목록에서 NaN)
+        val avgTokens = if (items.isEmpty()) 0.0 else items.map { it.contextTokensApprox }.average()
+        val failed = items.filterNot { it.pass }.map { it.id }
 
         return Report(
             // Java formatted()와 같은 java.util.Formatter (기본 로캘)
             "%d/%d (%.0f%%)".format(passed, total, pct(passed, total)),
             byType,
-            Math.round(avgTokens),  // roundToLong()과 달리 NaN이면 0 (Java와 같음)
+            avgTokens.roundToLong(),  // Java Math.round와 같이 .5는 양의 무한대 쪽으로 올림
             failed,
             items,
             "회귀 확인: 이전 실행의 failedIds 와 비교하라. 전체 통과율이 올라도 개별 문항이 깨질 수 있다.",
@@ -105,7 +111,7 @@ class EvaluationService(
         val overallPassRate: String,
         val passRateByType: Map<String, String>,
         val avgContextTokensApprox: Long,
-        val failedIds: List<String>?,
+        val failedIds: List<String>,
         val items: List<ItemResult>,
         val hint: String,
     )
@@ -118,7 +124,7 @@ class EvaluationService(
 
 private val WHITESPACE = Regex("\\s+")
 
-private fun pct(n: Long, d: Long): Double = if (d == 0L) 0.0 else n * 100.0 / d
+private fun pct(n: Int, d: Int): Double = if (d == 0) 0.0 else n * 100.0 / d
 
 private fun preview(s: String): String {
     // trim 기준은 Java String.trim()과 같게 (코드값 ' ' 이하만 제거)
