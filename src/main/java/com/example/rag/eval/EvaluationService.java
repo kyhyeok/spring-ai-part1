@@ -55,20 +55,23 @@ public class EvaluationService {
 
             if (!q.answerable()) {
                 // 함정 문항: "확인할 수 없습니다"라고 답해야 통과
-
+    			pass = saidNotFound;
+				note = pass ? "환각 억제 성공" : "근거 없이 답변함 (환각)";
             } else if (saidNotFound) {
                 // 답할 수 있어야 하는데 못 찾음 -> 검색 실패
-
+				pass = false;
+				note = "검색 실패 (topK/threshold 확인 필요)";
             } else {
                 // LLM-as-a-Judge 로 관련성 판정
-                EvaluationRequest req = null; // 평가에 필요한 입력값을 담는 객체
-                EvaluationResponse res = null; // 평가 결과를 담는 객체
-
+                EvaluationRequest req = new EvaluationRequest(q.question(), r.evidences(), r.answer()); // 평가에 필요한 입력값을 담는 객체
+                EvaluationResponse res = relevancyEvaluator.evaluate(req); // 평가 결과를 담는 객체
+				pass = res.isPass();
+				note = pass ? "관련성 통과 (by LLM Judge)" : "관련성 미달 (동문서답)";
             }
 
-//            items.add(new ItemResult(q.id(), q.type(), q.question(), pass, note,
-//                    r.contextTokensApprox(), preview(r.answer())));
-//            log.info("[{}] {} - {}", q.id(), pass ? "PASS" : "FAIL", note);
+           items.add(new ItemResult(q.id(), q.type(), q.question(), pass, note,
+			   r.contextTokensApprox(), preview(r.answer())));
+			log.info("[{}] {} - {}", q.id(), pass ? "PASS" : "FAIL", note);
         }
 
         return summarize(items);
@@ -80,11 +83,13 @@ public class EvaluationService {
 
         Map<String, String> byType = new LinkedHashMap<>();
         for (String type : List.of("general", "boundary", "trap")) {
+			List<ItemResult> sub = items.stream().filter(i -> i.type().equals(type)).toList();
+			long p = sub.stream().filter(ItemResult::pass).count();
+			byType.put(type, sub.isEmpty() ? "-" : "%d/%d (%.0f%%)".formatted(passed, total, pct(p, sub.size())));
+		}
 
-        }
-
-        double avgTokens = 0.0;
-        List<String> failed = null;
+        double avgTokens = items.stream().mapToInt(ItemResult::contextTokensApprox).average().orElse(0);
+        List<String> failed = items.stream().filter(i -> !i.pass()).map(ItemResult::id).toList();
 
         return new Report(
                 "%d/%d (%.0f%%)".formatted(passed, total, pct(passed, total)),
