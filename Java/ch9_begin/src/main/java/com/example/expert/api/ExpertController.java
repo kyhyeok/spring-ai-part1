@@ -28,11 +28,11 @@ public class ExpertController {
 
     @PostMapping("/ingest")
     public Map<String, Object> ingest() {
-        return null;
+        return ingestionService.ingest();
     }
 
     @PostMapping("/recommend")
     public ExpertResponse recommend(@RequestBody Requirement requirement) {
-        return null;
+        return aiExpertService.recommend(requirement);
     }
 }

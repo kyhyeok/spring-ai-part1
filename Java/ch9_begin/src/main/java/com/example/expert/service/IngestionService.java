@@ -46,11 +46,31 @@ public class IngestionService {
 
         List<Document> chunks = new ArrayList<>();
 
-        for (String block : blocks) {
+		TokenTextSplitter fallbackSplitter = TokenTextSplitter.builder()
+			.withChunkSize(350)
+			.withMinChunkSizeChars(100)
+			.withMinChunkLengthToEmbed(5)
+			.withMaxNumChunks(10_000)
+			.withKeepSeparator(true)
+			.build();
 
-        }
+        for (String block : blocks) {
+			String trimmed = block.strip();
+			if (trimmed.isEmpty()) continue;
+
+			Document blockDoc = new Document(trimmed, metadata());
+
+			if (trimmed.length() <= MAX_BLOCK_CHARS) {
+				// 블록 하나 = 청크 하나, 인스턴스 정보가 분리되지 않게 저장
+				chunks.add(blockDoc);
+			} else {
+				// 문서가 커져서 한 섹션이 지나치게 길어지는 경우를 대비한 안전장치
+				chunks.addAll(fallbackSplitter.apply(List.of(blockDoc)));
+			}
+		}
 
         // 적재
+		vectorStore.add(chunks);
 
         log.info("적재 완료: 원본 1건 -> 블록 {}건 -> 청크 {}건", blocks.length, chunks.size());
         return Map.of("documents", 1, "chunks", chunks.size());
