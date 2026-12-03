@@ -26,6 +26,10 @@ repositories {
     mavenCentral()
 }
 
+// 테스트 JVM을 띄울 때 Mockito를 -javaagent로 붙인다 (Mockito javadoc 0.3절).
+// 실행 중에 스스로 붙으면(self-attach) JDK 21+가 동적 에이전트 로딩 경고를 낸다.
+val mockitoAgent = configurations.create("mockitoAgent")
+
 dependencies {
     // Spring Boot BOM: 버전 없이 선언한 Boot·Kotlin·Jackson·PostgreSQL 의존성의 버전을 정한다
     // (Java build.gradle의 io.spring.dependency-management 플러그인과 같은 역할)
@@ -64,12 +68,19 @@ dependencies {
     testImplementation("org.jetbrains.kotlin:kotlin-test-junit5")
     // Gradle 9부터 JUnit Platform 런처를 직접 선언해야 테스트가 실행된다
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+
+    // Mockito 에이전트 jar 하나만 받는다. 버전은 Spring Boot BOM이 관리하는데(5.23.0)
+    // 위 BOM은 implementation 쪽에만 걸려 있으므로 이 구성에도 따로 건다
+    mockitoAgent(platform(SpringBootPlugin.BOM_COORDINATES))
+    mockitoAgent("org.mockito:mockito-core") { isTransitive = false }
 }
 
 // 평가 테스트는 LLM 호출 비용이 발생하므로 기본 실행에서 제외한다.
 //   ./gradlew test           -> 평가 테스트 제외
 //   ./gradlew test -Peval    -> 평가 테스트 포함
 tasks.test {
+    jvmArgs("-javaagent:${mockitoAgent.asPath}")
+
     useJUnitPlatform {
         if (!project.hasProperty("eval")) {
             excludeTags("eval")
