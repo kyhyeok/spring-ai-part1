@@ -2,6 +2,7 @@ package com.example.expert.service
 
 import org.slf4j.LoggerFactory
 import org.springframework.ai.document.Document
+import org.springframework.ai.transformer.splitter.TokenTextSplitter
 import org.springframework.ai.vectorstore.VectorStore
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.core.io.Resource
@@ -28,11 +29,32 @@ class IngestionService(
 
         val chunks = mutableListOf<Document>()
 
-        for (block in blocks) {
+        val fallbackSplitter = TokenTextSplitter.builder()
+            .withChunkSize(350)
+            .withMinChunkSizeChars(100)
+            .withMinChunkLengthToEmbed(5)
+            .withMaxNumChunks(10_000)
+            .withKeepSeparator(true)
+            .build()
 
+        for (block in blocks) {
+            // Java strip()과 같은 공백 기준 (Kotlin trim()은 NBSP 등도 지운다)
+            val trimmed = block.trim(Character::isWhitespace)
+            if (trimmed.isEmpty()) continue
+
+            val blockDoc = Document(trimmed, metadata())
+
+            if (trimmed.length <= MAX_BLOCK_CHARS) {
+                // 블록 하나 = 청크 하나, 인스턴스 정보가 분리되지 않게 저장
+                chunks += blockDoc
+            } else {
+                // 문서가 커져서 한 섹션이 지나치게 길어지는 경우를 대비한 안전장치
+                chunks += fallbackSplitter.apply(listOf(blockDoc))
+            }
         }
 
         // 적재
+        vectorStore.add(chunks)
 
         log.info("적재 완료: 원본 1건 -> 블록 {}건 -> 청크 {}건", blocks.size, chunks.size)
         // mapOf는 JSON 키가 선언 순서로 고정된다 (Java Map.of는 실행마다 순서가 다를 수 있음, 내용은 같음)

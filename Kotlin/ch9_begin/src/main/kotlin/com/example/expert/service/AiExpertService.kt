@@ -6,6 +6,7 @@ import com.example.expert.domain.Requirement
 import org.slf4j.LoggerFactory
 import org.springframework.ai.chat.client.ChatClient
 import org.springframework.ai.document.Document
+import org.springframework.ai.vectorstore.SearchRequest
 import org.springframework.ai.vectorstore.VectorStore
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
@@ -30,45 +31,73 @@ class AiExpertService(
 
     private val chatClient: ChatClient = builder.build()
 
-    fun recommend(req: Requirement): ExpertResponse? {
+    fun recommend(req: Requirement): ExpertResponse {
         // ---------- 1) 조건을 질의로 만들어 근거 검색 ----------
         val query = "vCPU %d개, 메모리 %d GiB 스펙을 가진 %s 워크로드용 인스턴스"
             .format(req.vcpu, req.memGb, req.workload)
 
-        val docs: List<Document>? = null
+        val docs = vectorStore.similaritySearch(
+            SearchRequest.builder()
+                .query(query)
+                .topK(topK)
+                .build(),
+        )
 
-        if (docs!!.isEmpty()) {
-            return null
-        } else {
+        if (docs.isEmpty()) {
+            return hold("근거 문서를 찾지 못했습니다. 먼저 /api/expert/ingest 를 실행하세요.", listOf("검색 결과 0건"))
+        }
 
+        docs.forEach { d ->
+            log.info(
+                "검색됨 [{}] score={} : {}",
+                d.source(),
+                d.metadata["distance"],
+                d.requireText().take(80).replace("\n", ""),
+            )
         }
 
         // ---------- 2) 구조화 응답 + 근거 주입 ----------
-        val context: String? = null
+        // 텍스트가 없는 Document는 위 검색 로그의 requireText()에서 이미 실패한다 (Java도 로그 줄에서 NPE)
+        val context = docs.joinToString("\n\n---\n\n") { d -> "[출처: ${d.source()}]\n${d.text}" }
 
-        // entity()가 @Nullable이라 Recommendation?
-        val rec = chatClient.prompt()
-            .system(SYSTEM_PROMPT)
-            .user("")
-            .call()
-            .entity(Recommendation::class.java)   // 구조화 응답으로 바로 매핑
+        // entity()가 @Nullable — Java는 null이면 아래 rec.evidences()에서 NPE, 여기서는 원인 메시지와 함께 실패
+        val rec = checkNotNull(
+            chatClient.prompt()
+                .system(SYSTEM_PROMPT)
+                .user { u ->
+                    u.text("[요구사항]\n{req}\n\n[근거]\n{ctx}")
+                        .param("req", req.describe())
+                        .param("ctx", context)
+                }
+                .call()
+                .entity(Recommendation::class.java),   // 구조화 응답으로 바로 매핑
+        ) { "LLM 응답을 Recommendation으로 바꾸지 못했습니다" }
 
         // ---------- 3) 근거 검증 (LLM이 인용을 지어냈는지) ----------
-
+        val verification = evidenceVerifier.verify(rec.evidences, docs)
 
         // ---------- 4) HITL 라우팅 ----------
+        val effectiveScore = if (verification.verified) rec.score else minOf(rec.score, 49)
+        val routing = route(effectiveScore)
 
+        val warnings = buildList {
+            addAll(verification.warnings)
+            if (!verification.verified) {
+                // 응답에 나가는 문구라 Java와 글자 단위로 같게 둔다
+                add("근거 검증 실패 score를 하향 조정했습니다. (%d -> %d)".format(rec.score, effectiveScore))
+            }
+        }
 
+        log.info(
+            "판정: {} (score={} -> {}, routing={}, 근거 {}건, 검증={})",
+            rec.decision, rec.score, effectiveScore, routing,
+            rec.evidences.size, verification.verified,
+        )
 
-
-//        log.info("판정: {} (score={} -> {}, routing={}, 근거 {}건, 검증={})",
-//            rec.decision, rec.score, effectiveScore, routing,
-//            rec.evidences.size, verification.verified)
-//
-//        return ExpertResponse(
-//            rec.decision, effectiveScore, rec.reason, rec.evidences,
-//            verification.verified, warnings, routing)
-        return null
+        return ExpertResponse(
+            rec.decision, effectiveScore, rec.reason, rec.evidences,
+            verification.verified, warnings, routing,
+        )
     }
 
     /** 교안 10장 6절 - score 구간에 따른 HITL 라우팅 */
@@ -85,6 +114,12 @@ class AiExpertService(
         private val log = LoggerFactory.getLogger(AiExpertService::class.java)
     }
 }
+
+// Document 메타데이터는 null 값을 거부하므로 ?:가 Java getOrDefault("source", "unknown")와 같다
+private fun Document.source(): Any = metadata["source"] ?: "unknown"
+
+// getText()가 @Nullable — 텍스트가 없으면 원인 메시지와 함께 실패 (Java는 같은 자리에서 NPE)
+private fun Document.requireText(): String = checkNotNull(text) { "텍스트가 없는 Document: $id" }
 
 // Java 텍스트 블록과 글자 단위로 같게: 빈 줄은 빈 문자열이 되고,
 // 닫는 """가 마지막 줄 끝에 붙어 있어 끝 줄바꿈이 없다

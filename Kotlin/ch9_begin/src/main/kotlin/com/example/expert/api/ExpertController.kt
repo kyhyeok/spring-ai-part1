@@ -23,8 +23,8 @@ class ExpertController(
 ) {
 
     @PostMapping("/ingest")
-    fun ingest(): Map<String, Any>? = null
+    fun ingest(): Map<String, Any> = ingestionService.ingest()
 
     @PostMapping("/recommend")
-    fun recommend(@RequestBody requirement: Requirement): ExpertResponse? = null
+    fun recommend(@RequestBody requirement: Requirement): ExpertResponse = aiExpertService.recommend(requirement)
 }
