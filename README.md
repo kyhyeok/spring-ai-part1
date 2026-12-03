@@ -180,13 +180,16 @@ ch6 Kotlin에서 추가로 다듬은 점 (출력은 Java와 동일):
 | `new LinkedHashMap<>()` + `for` + `put` (`summarize`의 유형별 통과율) | `listOf("general", "boundary", "trap").associateWith { ... }` — `associateWith`가 `LinkedHashMap`을 돌려줘 JSON 키 순서가 Java와 같음 |
 | `List<String> failed = null` (begin) → 실패 문항 id 목록 (`Report.failedIds`) | begin의 `List<String>?`를 채운 뒤 `List<String>`으로 — 리포트가 늘 목록을 담음. `EvalController.runEvaluation()` 반환형도 `Report?` → `Report` |
 | `d.getText()`를 `chars`·`text`에서 두 번 읽음 (`compare`) | `requireText()`로 한 번 읽어 함께 씀 — `getText()`가 `@Nullable`이라 텍스트가 없으면 원인 메시지와 함께 실패 (Java는 같은 자리에서 NPE) |
+| `new EvaluationRequest(question, result.evidences(), result.answer())` (`RagQualityTest` 연차 질문) | `assertNotNull(result.answer, ...)`(kotlin.test)을 거친 값을 넘김 — `EvaluationRequest`의 답변 인자는 non-null(`@NullMarked`)이라 `String?`을 그대로 넘길 수 없음. 답변이 null이면 원인 메시지와 함께 단언 실패 (Java는 `evaluate()` 안의 `Map.of`에서 NPE) |
+| `long passed = report.items().stream().filter(ItemResult::pass).count()` (`RagQualityTest` 기준선) | `report.items.count { it.pass }` (`Int`) — 판정은 같고, 기준선 미달일 때 AssertJ 메시지 표기만 Java `1L`/`11L`, Kotlin `1`/`11`로 다름 |
+| `configurations { mockitoAgent }` + `mockitoAgent('org.mockito:mockito-core')` (`build.gradle`) | `configurations.create("mockitoAgent")` + `mockitoAgent(platform(SpringBootPlugin.BOM_COORDINATES))` — Java의 dependency-management 플러그인은 모든 구성에 BOM 버전을 걸지만, Kotlin 빌드의 BOM은 `implementation` 쪽에만 걸려 있어 따로 검. 둘 다 5.23.0 |
 
 ch8 Kotlin에서 추가로 다듬은 점 (외부 동작은 Java와 동일):
 
 - `run()`의 세 갈래 분기를 `if / else if / else` 대신 `when`으로 (빈자리 모양은 같음)
 - 평가 세트 JSON 스트림을 `use { }`로 닫음
 - 평가 테스트(`RagQualityTest`)는 필드 주입 대신 `@Autowired constructor` 생성자 주입. 테스트 메서드 이름과 `@DisplayName`은 Java와 같음
-- `build.gradle.kts`에 Java와 같은 평가 테스트 제외(`-Peval`일 때만 실행)와 `testLogging` 설정
+- `build.gradle.kts`에 Java와 같은 평가 테스트 제외(`-Peval`일 때만 실행), `testLogging`, Mockito `-javaagent` 설정
 
 ## 실행 방법
 
@@ -255,6 +258,11 @@ docker compose up -d
 ./gradlew bootRun
 ./gradlew test -Peval  # 평가 테스트(RagQualityTest) — LLM 호출 비용이 들어 기본 ./gradlew test에서는 빠짐
 ```
+
+`RagQualityTest`는 세 가지를 확인합니다: 연차 질문(근거가 검색되고 `RelevancyEvaluator`가 통과로 판정), 환각 방어(문서에 없는 질문에 「확인할 수 없습니다」), 평가 세트 기준선(15문항 중 11문항 이상 통과).
+`application.yml`의 DB를 그대로 쓰므로 `/api/tuning/ingest-all`로 적재한 뒤 실행하세요(적재 전에는 근거가 없어 연차·기준선 테스트가 실패). 한 번 실행에 OpenAI를 최대 임베딩 17회·채팅 30회 부릅니다.
+기준선 테스트가 출력하는 평가 리포트는 Gradle 콘솔에는 나오지 않고 `build/reports/tests/test/index.html`(테스트의 Standard output)에서 볼 수 있습니다.
+테스트 JVM에는 Mockito를 `-javaagent`로 붙여 두어 JDK 21+의 동적 에이전트 로딩 경고가 나오지 않습니다.
 
 ch8의 `docker-compose.yml`은 ch7과 컨테이너 이름(`rag-pgvector`)이 같지만 Compose 프로젝트(폴더 이름 `ch7_begin`/`ch8_begin`)가 다릅니다.
 그래서 ch7 컨테이너가 남아 있으면 이름이 겹쳐 `docker compose up`이 실패하니, ch7 폴더에서 `docker compose down`(데이터 볼륨은 남음)으로 먼저 지우세요.
