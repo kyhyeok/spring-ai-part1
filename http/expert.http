@@ -1,0 +1,50 @@
+@host = http://localhost:8080
+
+### 문서 적재 (ExpertController#ingest)
+# 다시 호출하면 같은 청크가 중복 적재된다
+POST {{host}}/api/expert/ingest
+
+
+### 추천 - 스펙·예산 모두 충족 (gp-medium 90 USD, AUTO_APPROVE 기대)
+POST {{host}}/api/expert/recommend
+Content-Type: application/json
+
+{
+  "vcpu": 4,
+  "memGb": 8,
+  "budget": 150,
+  "workload": "웹 애플리케이션 서버"
+}
+
+### 추천 - CPU 집약 작업 (c-large 220 USD)
+POST {{host}}/api/expert/recommend
+Content-Type: application/json
+
+{
+  "vcpu": 8,
+  "memGb": 16,
+  "budget": 250,
+  "workload": "대량 배치 처리와 실시간 인코딩"
+}
+
+### 판단 보류 케이스
+POST {{host}}/api/expert/recommend
+Content-Type: application/json
+
+{
+  "vcpu": 256,
+  "memGb": 4096,
+  "budget": 10,
+  "workload": "양자컴퓨팅 시뮬레이션"
+}
+
+### 추천 - 스펙은 맞지만 예산 초과 (r-large 300 USD > 100, REVIEW_REQUIRED 기대)
+POST {{host}}/api/expert/recommend
+Content-Type: application/json
+
+{
+  "vcpu": 8,
+  "memGb": 64,
+  "budget": 100,
+  "workload": "대용량 데이터베이스"
+}
