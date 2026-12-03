@@ -199,17 +199,26 @@ ch8 Kotlin에서 추가로 다듬은 점 (외부 동작은 Java와 동일):
 
 | Java | Kotlin |
 |---|---|
-| `record Requirement(int vcpu, int memGb, int budget, String workload)` (`/api/expert/recommend` 요청 본문) | `data class` — `workload: String`이 non-null이라 `workload`가 없거나 null이면 Java는 200, Kotlin은 400 (ch3 `Question`과 같은 관례). `vcpu` 같은 숫자 필드가 없거나 null이면 Jackson 3 기본 설정 때문에 Java도 400이라 같음 |
-| `record Recommendation(...)` / `record Evidence(String source, String quote)` (`entity()` 대상) | 모든 필드 non-null — Kotlin은 null 여부로 `entity()` 스키마의 required를 정하므로, 그래야 프롬프트에 붙는 스키마가 Java와 글자 단위로 같음. `decision`·`reason`·`source`를 LLM이 null로 주거나 빼면 Java는 null을 담고 Kotlin은 역직렬화 예외 |
-| `evidences == null \|\| evidences.isEmpty()` (`EvidenceVerifier.verify`) — null과 빈 목록을 같은 분기로 처리. LLM이 `evidences`·`quote`를 null로 주면 record는 null을 담아 다음 단계로 넘김 | `evidences`·`quote`에 `@JsonSetter(nulls = Nulls.AS_EMPTY)` — null이거나 빠지면 역직렬화 예외 대신 `[]`·`""`로 받아 검증 단계로 넘김 (스키마는 그대로). 그래서 `verify()`는 `List<Evidence>`(non-null)를 받아 빈 목록만 봄. 빈자리를 채운 뒤 이 경우의 최종 응답 값은 Java `null`, Kotlin `[]`·`""` |
-| 빈자리 `List<Document> docs = null;` 뒤 `docs.isEmpty()` (`recommend`) | `val docs: List<Document>? = null` 뒤 `docs!!.isEmpty()` — Java와 같은 자리에서 NPE (ch8과 같은 관례) |
+| `record Requirement(int vcpu, int memGb, int budget, String workload)` (`/api/expert/recommend` 요청 본문) | `data class` — `workload: String`이 non-null이라 `workload`가 없거나 null이면 Java는 200(검색 질의·프롬프트에 `null`을 넣어 OpenAI 호출), Kotlin은 400 (ch3 `Question`과 같은 관례). `vcpu` 같은 숫자 필드가 없거나 null이면 Jackson 3 기본 설정 때문에 Java도 400이라 같음 |
+| `record Recommendation(...)` / `record Evidence(String source, String quote)` (`entity()` 대상) | 모든 필드 non-null — Kotlin은 null 여부로 `entity()` 스키마의 required를 정하므로, 그래야 프롬프트에 붙는 스키마가 Java와 글자 단위로 같음. `decision`·`reason`·`source`를 LLM이 null로 주거나 빼면 Java는 null을 담아 200, Kotlin은 역직렬화 예외로 500 |
+| `evidences == null \|\| evidences.isEmpty()` (`EvidenceVerifier.verify`) — null과 빈 목록을 같은 분기로 처리. LLM이 `evidences`·`quote`를 null로 주면 record는 null을 담아 다음 단계로 넘김 | `evidences`·`quote`에 `@JsonSetter(nulls = Nulls.AS_EMPTY)` — null이거나 빠지면 역직렬화 예외 대신 `[]`·`""`로 받아 검증 단계로 넘김 (스키마는 그대로). 그래서 `verify()`는 `List<Evidence>`(non-null)를 받아 빈 목록만 봄. 그래서 이 경우 `/recommend` 응답의 값만 Java `null`, Kotlin `[]`·`""`이고 경고·score·routing은 같음 (모의 서버로 확인) |
 | 시스템 프롬프트 텍스트 블록 — 중간에 빈 줄이 있고 닫는 `"""`가 마지막 줄 끝에 붙음 (`recommend`) | `"""...""".trimIndent()` 상수 — 빈 줄은 빈 문자열, 끝 줄바꿈 없음. 692자로 Java와 글자 단위로 같음 |
 | `rawText.split("\\r?\\n\\s*\\r?\\n+")` (`IngestionService` 블록 분할) | `Pattern.split` — Kotlin `split`은 끝의 빈 항목을 남기므로 Java `String.split` 규칙으로 맞춤 |
-| `Map.of("documents", 1, "chunks", ...)` (`ingest`), `Map.of(...)` (`metadata()`) | `mapOf(...)` — JSON 키 순서가 선언 순서로 고정 (Java `Map.of`는 실행마다 다름, 내용은 같음) |
+| `Map.of("documents", 1, "chunks", ...)` (`ingest`), `Map.of(...)` (`metadata()`) | `mapOf(...)` — `/ingest` 응답의 JSON 키 순서가 선언 순서로 고정 (Java `Map.of`는 실행마다 다름, 내용은 같음). `metadata()`는 `Document`가 `HashMap`으로 복사해 저장하므로, 저장·임베딩되는 메타데이터 순서는 Java와 같음 (DB·임베딩 입력 비교로 확인) |
+| `block.strip()` (`ingest` 블록 다듬기) | `block.trim(Character::isWhitespace)` — Kotlin에서는 `strip()`을 부를 수 없고(컴파일 오류), Kotlin `trim()`은 NBSP 등도 지우므로 Java `strip()` 기준으로 맞춤 |
+| `d.getMetadata().getOrDefault("source", "unknown")` (`recommend` 검색 로그·근거 연결) | `metadata["source"] ?: "unknown"` — `Document`는 메타데이터 null 값을 거부하므로 `?:`가 `getOrDefault`와 같음 (ch7과 같은 관례) |
+| `d.getText().substring(0, Math.min(80, ...))` (`recommend` 검색 로그) | `requireText().take(80)` — `getText()`가 `@Nullable`이라 텍스트가 없으면 원인 메시지와 함께 실패 (Java는 같은 자리에서 NPE, ch8 관례) |
+| `"[출처: %s]\n%s".formatted(..., d.getText())` + `Collectors.joining` (근거 연결) | `joinToString { "[출처: ${...}]\n${d.text}" }` — 텍스트가 없는 Document는 위 검색 로그에서 이미 실패하므로(Java도 같은 자리에서 NPE) 여기서는 늘 텍스트가 있음 |
+| `.entity(Recommendation.class)` — null이면 다음 줄 `rec.evidences()`에서 NPE | `checkNotNull(...entity(...))` — `entity()`가 `@Nullable`이라 같은 500을 원인 메시지와 함께 냄. LLM 응답이 비면 둘 다 Jackson 예외로 500 (모의 서버로 확인) |
+| `retrieved.stream().map(Document::getText).reduce("", (a, b) -> a + "\n" + b)` (`EvidenceVerifier` 원문 모음) | `map { it.text }.joinToString("\n")` — Java는 맨 앞에 `\n`이 하나 더 붙지만 `normalize`가 공백을 모두 지워 결과가 같음. 반복 문자열 연결 대신 한 번에 이어 붙임 |
+| `e.quote() == null \|\| e.quote().isBlank()` (`EvidenceVerifier`) | `e.quote.all(Character::isWhitespace)` — `quote`는 null이면 `""`로 들어오고(위 `@JsonSetter`), Kotlin `isBlank()`는 NBSP 등도 공백으로 봐서 Java `isBlank()` 기준으로 맞춤 (ch7·ch8 관례) |
+| 경고 문구 `"... 비어 잇습니다 ..."`, `"(환각  의심)"` (`EvidenceVerifier`) | 응답 `warnings`에 그대로 나가므로 오타·공백 두 칸까지 Java와 같게 둠 |
 
 ch9 Kotlin에서 추가로 다듬은 점 (외부 동작은 Java와 동일):
 
 - `route()`의 `if` 연쇄를 `when`으로
+- `recommend`: 검색 결과가 없으면 바로 반환하고 로그는 그 뒤에 (Java `if / else`와 같은 동작), 경고 목록은 `buildList`로 만든 읽기 전용 목록
+- 메타데이터 `source` 조회와 텍스트 확인을 private 확장 함수(`Document.source()`·`requireText()`)로
 - 문서 읽기를 `InputStreamReader` + `FileCopyUtils.copyToString` 대신 `Resource.getContentAsString(UTF_8)`로 (Spring 내부에서 같은 방식으로 읽음)
 - 로거와 `MAX_BLOCK_CHARS`는 `companion object`, 정규식(`Pattern`·`Regex`)과 시스템 프롬프트는 파일 최상위 private 상수로
 
@@ -422,10 +431,12 @@ ch8의 엔드포인트는 모두 동작합니다. `http/tuning.http`(적재·비
 
 | 메서드 | 경로 | 설명 |
 |---|---|---|
-| POST | `/api/expert/ingest` | 인스턴스 스펙·요금 문서(`docs/cloud-instances.txt`)를 빈 줄 기준 블록으로 나눠 적재 (긴 블록만 `TokenTextSplitter`로 추가 분할). `{"documents", "chunks"}` 반환 |
-| POST | `/api/expert/recommend` | JSON 본문 `{"vcpu", "memGb", "budget", "workload"}`(월 예산 USD·용도)로 근거 검색 → 구조화 판정(`entity()`) → 인용문 검증 → HITL 라우팅. `{"decision", "score", "reason", "evidences", "evidenceVerified", "warnings", "routing"}` 반환. `routing`은 score가 `expert.auto-approve-score`(80) 이상이면 `AUTO_APPROVE`, `expert.review-required-score`(50) 이상이면 `REVIEW_REQUIRED`, 미만이면 `HOLD` |
+| POST | `/api/expert/ingest` | 인스턴스 스펙·요금 문서(`docs/cloud-instances.txt`)를 빈 줄 기준 블록으로 나눠 적재 (800자를 넘는 블록만 `TokenTextSplitter`로 추가 분할). `{"documents", "chunks"}` 반환 (기본 문서는 19청크) |
+| POST | `/api/expert/recommend` | JSON 본문 `{"vcpu", "memGb", "budget", "workload"}`(월 예산 USD·용도)로 근거 검색 → 구조화 판정(`entity()`) → 인용문 검증 → HITL 라우팅. `{"decision", "score", "reason", "evidences", "evidenceVerified", "warnings", "routing"}` 반환. `routing`은 score가 `expert.auto-approve-score`(80) 이상이면 `AUTO_APPROVE`, `expert.review-required-score`(50) 이상이면 `REVIEW_REQUIRED`, 미만이면 `HOLD`. 인용문이 검색된 문서에 없거나 비어 있으면 `evidenceVerified: false`와 경고를 담고 score를 최대 49로 낮춤(→ `HOLD`) |
 
-ch9는 아직 begin 코드 상태라(실습하며 채움) 두 엔드포인트 모두 200 빈 응답입니다.
+ch9의 엔드포인트는 모두 동작합니다. `http/expert.http`에서 IntelliJ HTTP Client로 바로 호출해 볼 수 있습니다.
+`/recommend`는 한 번에 OpenAI를 임베딩 1회·채팅 1회 부르고, `/ingest`는 임베딩 1회(19청크)를 부릅니다. 적재 전에는 근거가 없어 채팅을 부르지 않고 「판단 보류」(`HOLD`, 경고 `검색 결과 0건`)를 돌려줍니다.
+`/ingest`는 호출할 때마다 같은 청크를 새 id로 다시 저장합니다(중복 적재). 처음부터 다시 하려면 ch9 폴더에서 `docker compose exec pgvector psql -U rag -d ragdb -c "TRUNCATE vector_store"`로 비우세요.
 
 ## 참고
 
