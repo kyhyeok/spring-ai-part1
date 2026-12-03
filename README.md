@@ -26,7 +26,8 @@ spring-ai-part1/
 │   ├── ch6_begin/
 │   ├── ch7_begin/
 │   ├── ch8_begin/
-│   └── ch9_begin/
+│   ├── ch9_begin/
+│   └── ch10_begin/
 └── Kotlin/
     ├── ch3_begin/     # Java 원본을 Kotlin으로 변환
     ├── ch4_begin/
@@ -34,7 +35,8 @@ spring-ai-part1/
     ├── ch6_begin/
     ├── ch7_begin/
     ├── ch8_begin/
-    └── ch9_begin/
+    ├── ch9_begin/
+    └── ch10_begin/
 ```
 
 | 폴더 | 언어 | 챕터 | 내용 |
@@ -53,6 +55,8 @@ spring-ai-part1/
 | [Kotlin/ch8_begin](Kotlin/ch8_begin) | Kotlin | ch8 | 위 Java 프로젝트의 Kotlin 변환본 (같은 API, Kotlin답게 다듬음) |
 | [Java/ch9_begin](Java/ch9_begin) | Java | ch9 | RAG 응용: 추천/판단 시스템 — 구조화 응답(`entity()`)과 RAG를 결합한 AI Expert: 인스턴스 스펙·요금 문서를 빈 줄 기준 블록으로 적재, 요구사항(vCPU·메모리·예산·용도)으로 근거 검색 → 추천 판정(decision·score·reason·evidences), 인용문이 실제 검색 문서에 있는지 후검증, score 구간별 HITL 라우팅 (실습 진행 중) |
 | [Kotlin/ch9_begin](Kotlin/ch9_begin) | Kotlin | ch9 | 위 Java 프로젝트의 Kotlin 변환본 (같은 API, Kotlin답게 다듬음) |
+| [Java/ch10_begin](Java/ch10_begin) | Java | ch10 | Tool Calling과 MCP — `@Tool`로 자바 메서드를 LLM이 호출하는 도구로 노출(가짜 날씨 API, 주문 조회 — 권한 검증은 도구 안에서, 수령인 이름 마스킹), 도구 유무 답변 비교, MCP 클라이언트(stdio, 파일시스템 MCP 서버)로 코드 없이 외부 도구 연결 (실습 진행 중) |
+| [Kotlin/ch10_begin](Kotlin/ch10_begin) | Kotlin | ch10 | 위 Java 프로젝트의 Kotlin 변환본 (같은 API, Kotlin답게 다듬음) |
 
 각 폴더는 독립된 프로젝트입니다. ch3~ch5는 Maven, ch6부터는 Gradle을 씁니다.
 IntelliJ에서는 폴더 안의 `pom.xml`(Maven) 또는 `build.gradle`·`build.gradle.kts`(Gradle)를 프로젝트로 열면 됩니다.
@@ -222,6 +226,17 @@ ch9 Kotlin에서 추가로 다듬은 점 (외부 동작은 Java와 동일):
 - 문서 읽기를 `InputStreamReader` + `FileCopyUtils.copyToString` 대신 `Resource.getContentAsString(UTF_8)`로 (Spring 내부에서 같은 방식으로 읽음)
 - 로거와 `MAX_BLOCK_CHARS`는 `companion object`, 정규식(`Pattern`·`Regex`)과 시스템 프롬프트는 파일 최상위 private 상수로
 
+#### ch10
+
+| Java | Kotlin |
+|---|---|
+| `spring-ai-starter-mcp-client` (`build.gradle`) | 같은 스타터에서 `jackson-dataformat-yaml`(Jackson 3)을 `exclude` — `spring-ai-client-chat`은 `json-schema-validator`에서 이 모듈을 빼 두었지만 MCP SDK(`mcp-json-jackson3`) 경로는 빼지 않는다. Java의 dependency-management 플러그인은 이 제외를 적용해 런타임에 없고, Gradle 기본 해석을 쓰는 Kotlin 빌드에서는 남는다. 남으면 Spring MVC가 YAML 변환기를 등록해 `Accept: application/yaml` 요청의 오류 응답이 Java(빈 본문)와 달리 YAML 본문이 되므로 뺀다. 그래서 실행 jar 라이브러리는 Kotlin 모듈 하나만 빼고 Java와 같음 |
+| `getOrderStatus(@ToolParam(...) String orderId)` (`OrderTools` 도구 파라미터) | `orderId: String` non-null (요청 DTO non-null 관례, ch3·ch9). 도구 정의(이름·설명·입력 스키마 `required: ["orderId"]`)는 Java와 글자 단위로 같음. LLM이 `orderId`를 빼거나 null로 보내면 Java는 로그를 남기고 메서드를 실행, Kotlin은 메서드에 들어가기 전에 NPE → `ToolExecutionException`이고, 기본 설정(`spring.ai.tools.throw-exception-on-error=false`)에서는 그 메시지가 도구 결과로 모델에 전달됨. `WeatherTools.getCurrentWeather(city: String)`도 `@Tool`을 붙이면 같음 |
+| 빈자리 `String answer = null;` 뒤 `Map.of(..., "answer", answer)` (`/api/tool/ask`·`/ask-notool`) | `checkAnswer(answer)` — `checkNotNull`로 같은 핸들러 안에서 500 (Java는 `Map.of`의 NPE로 500, ch5·ch7 관례). |
+| `"%s의 현재 날씨: %s".formatted(city, weather)` (`WeatherTools`) | `"${city}의 현재 날씨: $weather"` — `$city의`라고 쓰면 한글까지 식별자로 읽혀 컴파일 오류라 중괄호로 끊음 |
+| `Map.of("mode", ..., "question", q, "answer", answer)` 응답 | `mapOf(...)` — JSON 키 순서가 선언 순서로 고정 (Java `Map.of`는 실행마다 다름, 내용은 같음) |
+| `private record Order(...)` + `static final Map<String, List<Order>> ORDER_DB`, `FAKE_WEATHER` | `private data class Order` + `companion object`의 `ORDER_DB`·`FAKE_WEATHER` (`mapOf`·`listOf` 읽기 전용) |
+
 ## 실행 방법
 
 ### 1. OpenAI API 키 설정
@@ -260,7 +275,7 @@ cd Java/ch4_begin      # 챕터 폴더로 이동 (Kotlin 버전은 cd Kotlin/ch4
 ./mvnw spring-boot:run
 ```
 
-웹 프로젝트(ch3~ch5, ch7~ch9)는 모두 기본 포트 8080을 사용합니다. 동시에 띄우려면 한쪽을 `./mvnw spring-boot:run -Dspring-boot.run.arguments=--server.port=8081`로 실행하세요.
+웹 프로젝트(ch3~ch5, ch7~ch10)는 모두 기본 포트 8080을 사용합니다. 동시에 띄우려면 한쪽을 `./mvnw spring-boot:run -Dspring-boot.run.arguments=--server.port=8081`로 실행하세요.
 
 ch6은 Gradle 프로젝트이고, 웹 서버 없이 데모 결과를 콘솔에 출력하고 끝나는 CLI 앱입니다. `--demo`로 데모를 고릅니다 (생략하면 `similarity`).
 
@@ -308,6 +323,20 @@ docker compose up -d
 ```
 
 ch9의 `docker-compose.yml`도 컨테이너 이름이 `rag-pgvector`라, ch7·ch8 컨테이너가 남아 있으면 그 폴더에서 `docker compose down`으로 먼저 지우세요.
+
+ch10은 Gradle 웹 프로젝트(기본 포트 8080)이고 DB가 필요 없습니다.
+
+```bash
+cd Java/ch10_begin     # Kotlin 버전은 cd Kotlin/ch10_begin
+./gradlew bootRun
+```
+
+MCP 클라이언트(`/api/mcp/ask`)는 기본으로 꺼져 있습니다(`spring.ai.mcp.client.enabled: ${MCP_ENABLED:false}`). 켜려면 Node.js(`npx`)를 설치하고 아래처럼 실행하세요. 앱이 `npx -y @modelcontextprotocol/server-filesystem`으로 파일시스템 MCP 서버를 띄우고, `MCP_FS_PATH`(기본 `/tmp/mcp-docs`) 폴더를 그 서버의 도구로 다룹니다.
+
+```bash
+mkdir -p /tmp/mcp-docs
+MCP_ENABLED=true ./gradlew bootRun     # 다른 폴더를 쓰려면 MCP_FS_PATH=/경로 를 함께 지정
+```
 
 Gradle toolchain이 JDK 25를 찾아 컴파일·실행하므로 JDK 25가 설치돼 있어야 합니다 (`JAVA_HOME`이 다른 버전이어도 됩니다).
 
@@ -437,6 +466,17 @@ ch8의 엔드포인트는 모두 동작합니다. `http/tuning.http`(적재·비
 ch9의 엔드포인트는 모두 동작합니다. `http/expert.http`에서 IntelliJ HTTP Client로 바로 호출해 볼 수 있습니다.
 `/recommend`는 한 번에 OpenAI를 임베딩 1회·채팅 1회 부르고, `/ingest`는 임베딩 1회(19청크)를 부릅니다. 적재 전에는 근거가 없어 채팅을 부르지 않고 「판단 보류」(`HOLD`, 경고 `검색 결과 0건`)를 돌려줍니다.
 `/ingest`는 호출할 때마다 같은 청크를 새 id로 다시 저장합니다(중복 적재). 처음부터 다시 하려면 ch9 폴더에서 `docker compose exec pgvector psql -U rag -d ragdb -c "TRUNCATE vector_store"`로 비우세요.
+
+#### ch10
+
+| 메서드 | 경로 | 설명 |
+|---|---|---|
+| GET | `/api/tool/ask?q=...` | 도구(`WeatherTools`·`OrderTools`)를 등록한 ChatClient에 질문. 모델이 도구 호출을 요청하면 앱이 실행해 결과를 넣고 다시 호출(LLM 호출 2회). `{"mode": "WITH-TOOLS", "question", "answer"}` 반환 |
+| GET | `/api/tool/ask-notool?q=...` | 비교용 — 도구 없이 답변(실시간 날씨·주문 데이터를 가져오지 못함). `{"mode": "NO-TOOLS", "question", "answer"}` 반환 |
+| GET | `/api/mcp/ask?q=...` | MCP 서버(파일시스템)가 제공하는 도구로 답변. `MCP_ENABLED=true`와 Node.js가 필요 |
+
+도구는 날씨(서울·부산·제주 고정 데이터)와 주문 조회 두 종류입니다. 주문 도구는 LLM이 넘긴 사용자 ID를 믿지 않고 서버가 아는 인증 주체(`demo.current-user`, 기본 `user-1024`)의 주문만 조회하도록 만듭니다(교안 10장 4절).
+ch10은 아직 begin 코드 상태라(실습하며 채움) `/api/tool/*`은 500(답변이 비어 있음), `/api/mcp/ask`는 200 빈 응답입니다.
 
 ## 참고
 
