@@ -25,14 +25,16 @@ spring-ai-part1/
 │   ├── ch5_begin/
 │   ├── ch6_begin/
 │   ├── ch7_begin/
-│   └── ch8_begin/
+│   ├── ch8_begin/
+│   └── ch9_begin/
 └── Kotlin/
     ├── ch3_begin/     # Java 원본을 Kotlin으로 변환
     ├── ch4_begin/
     ├── ch5_begin/
     ├── ch6_begin/
     ├── ch7_begin/
-    └── ch8_begin/
+    ├── ch8_begin/
+    └── ch9_begin/
 ```
 
 | 폴더 | 언어 | 챕터 | 내용 |
@@ -49,6 +51,8 @@ spring-ai-part1/
 | [Kotlin/ch7_begin](Kotlin/ch7_begin) | Kotlin | ch7 | 위 Java 프로젝트의 Kotlin 변환본 (같은 API, Kotlin답게 다듬음) |
 | [Java/ch8_begin](Java/ch8_begin) | Java | ch8 | RAG 품질 개선: 튜닝과 평가 — 청크 크기별(200·500·1000) 적재와 검색 비교, 검색 파라미터(topK·임계값·메타데이터 필터) 실험, 근거를 함께 돌려주는 RAG 질의응답, 평가 세트(일반·경계·함정 15문항)와 `RelevancyEvaluator`(LLM-as-a-Judge)로 품질 측정, 품질 회귀 테스트 (실습 진행 중) |
 | [Kotlin/ch8_begin](Kotlin/ch8_begin) | Kotlin | ch8 | 위 Java 프로젝트의 Kotlin 변환본 (같은 API, Kotlin답게 다듬음) |
+| [Java/ch9_begin](Java/ch9_begin) | Java | ch9 | RAG 응용: 추천/판단 시스템 — 구조화 응답(`entity()`)과 RAG를 결합한 AI Expert: 인스턴스 스펙·요금 문서를 빈 줄 기준 블록으로 적재, 요구사항(vCPU·메모리·예산·용도)으로 근거 검색 → 추천 판정(decision·score·reason·evidences), 인용문이 실제 검색 문서에 있는지 후검증, score 구간별 HITL 라우팅 (실습 진행 중) |
+| [Kotlin/ch9_begin](Kotlin/ch9_begin) | Kotlin | ch9 | 위 Java 프로젝트의 Kotlin 변환본 (같은 API, Kotlin답게 다듬음) |
 
 각 폴더는 독립된 프로젝트입니다. ch3~ch5는 Maven, ch6부터는 Gradle을 씁니다.
 IntelliJ에서는 폴더 안의 `pom.xml`(Maven) 또는 `build.gradle`·`build.gradle.kts`(Gradle)를 프로젝트로 열면 됩니다.
@@ -191,6 +195,24 @@ ch8 Kotlin에서 추가로 다듬은 점 (외부 동작은 Java와 동일):
 - 평가 테스트(`RagQualityTest`)는 필드 주입 대신 `@Autowired constructor` 생성자 주입. 테스트 메서드 이름과 `@DisplayName`은 Java와 같음
 - `build.gradle.kts`에 Java와 같은 평가 테스트 제외(`-Peval`일 때만 실행), `testLogging`, Mockito `-javaagent` 설정
 
+#### ch9
+
+| Java | Kotlin |
+|---|---|
+| `record Requirement(int vcpu, int memGb, int budget, String workload)` (`/api/expert/recommend` 요청 본문) | `data class` — `workload: String`이 non-null이라 `workload`가 없거나 null이면 Java는 200, Kotlin은 400 (ch3 `Question`과 같은 관례). `vcpu` 같은 숫자 필드가 없거나 null이면 Jackson 3 기본 설정 때문에 Java도 400이라 같음 |
+| `record Recommendation(...)` / `record Evidence(String source, String quote)` (`entity()` 대상) | 모든 필드 non-null — Kotlin은 null 여부로 `entity()` 스키마의 required를 정하므로, 그래야 프롬프트에 붙는 스키마가 Java와 글자 단위로 같음. `decision`·`reason`·`source`를 LLM이 null로 주거나 빼면 Java는 null을 담고 Kotlin은 역직렬화 예외 |
+| `evidences == null \|\| evidences.isEmpty()` (`EvidenceVerifier.verify`) — null과 빈 목록을 같은 분기로 처리. LLM이 `evidences`·`quote`를 null로 주면 record는 null을 담아 다음 단계로 넘김 | `evidences`·`quote`에 `@JsonSetter(nulls = Nulls.AS_EMPTY)` — null이거나 빠지면 역직렬화 예외 대신 `[]`·`""`로 받아 검증 단계로 넘김 (스키마는 그대로). 그래서 `verify()`는 `List<Evidence>`(non-null)를 받아 빈 목록만 봄. 빈자리를 채운 뒤 이 경우의 최종 응답 값은 Java `null`, Kotlin `[]`·`""` |
+| 빈자리 `List<Document> docs = null;` 뒤 `docs.isEmpty()` (`recommend`) | `val docs: List<Document>? = null` 뒤 `docs!!.isEmpty()` — Java와 같은 자리에서 NPE (ch8과 같은 관례) |
+| 시스템 프롬프트 텍스트 블록 — 중간에 빈 줄이 있고 닫는 `"""`가 마지막 줄 끝에 붙음 (`recommend`) | `"""...""".trimIndent()` 상수 — 빈 줄은 빈 문자열, 끝 줄바꿈 없음. 692자로 Java와 글자 단위로 같음 |
+| `rawText.split("\\r?\\n\\s*\\r?\\n+")` (`IngestionService` 블록 분할) | `Pattern.split` — Kotlin `split`은 끝의 빈 항목을 남기므로 Java `String.split` 규칙으로 맞춤 |
+| `Map.of("documents", 1, "chunks", ...)` (`ingest`), `Map.of(...)` (`metadata()`) | `mapOf(...)` — JSON 키 순서가 선언 순서로 고정 (Java `Map.of`는 실행마다 다름, 내용은 같음) |
+
+ch9 Kotlin에서 추가로 다듬은 점 (외부 동작은 Java와 동일):
+
+- `route()`의 `if` 연쇄를 `when`으로
+- 문서 읽기를 `InputStreamReader` + `FileCopyUtils.copyToString` 대신 `Resource.getContentAsString(UTF_8)`로 (Spring 내부에서 같은 방식으로 읽음)
+- 로거와 `MAX_BLOCK_CHARS`는 `companion object`, 정규식(`Pattern`·`Regex`)과 시스템 프롬프트는 파일 최상위 private 상수로
+
 ## 실행 방법
 
 ### 1. OpenAI API 키 설정
@@ -229,7 +251,7 @@ cd Java/ch4_begin      # 챕터 폴더로 이동 (Kotlin 버전은 cd Kotlin/ch4
 ./mvnw spring-boot:run
 ```
 
-웹 프로젝트(ch3~ch5, ch7~ch8)는 모두 기본 포트 8080을 사용합니다. 동시에 띄우려면 한쪽을 `./mvnw spring-boot:run -Dspring-boot.run.arguments=--server.port=8081`로 실행하세요.
+웹 프로젝트(ch3~ch5, ch7~ch9)는 모두 기본 포트 8080을 사용합니다. 동시에 띄우려면 한쪽을 `./mvnw spring-boot:run -Dspring-boot.run.arguments=--server.port=8081`로 실행하세요.
 
 ch6은 Gradle 프로젝트이고, 웹 서버 없이 데모 결과를 콘솔에 출력하고 끝나는 CLI 앱입니다. `--demo`로 데모를 고릅니다 (생략하면 `similarity`).
 
@@ -267,6 +289,16 @@ docker compose up -d
 ch8의 `docker-compose.yml`은 ch7과 컨테이너 이름(`rag-pgvector`)이 같지만 Compose 프로젝트(폴더 이름 `ch7_begin`/`ch8_begin`)가 다릅니다.
 그래서 ch7 컨테이너가 남아 있으면 이름이 겹쳐 `docker compose up`이 실패하니, ch7 폴더에서 `docker compose down`(데이터 볼륨은 남음)으로 먼저 지우세요.
 ch7 컨테이너를 그대로 켜서 써도 되지만, 그러면 ch7에서 적재한 청크가 같은 `vector_store` 테이블에 섞입니다.
+
+ch9도 같은 구성(Gradle 웹 프로젝트 + pgvector)입니다.
+
+```bash
+cd Java/ch9_begin      # Kotlin 버전은 cd Kotlin/ch9_begin
+docker compose up -d
+./gradlew bootRun
+```
+
+ch9의 `docker-compose.yml`도 컨테이너 이름이 `rag-pgvector`라, ch7·ch8 컨테이너가 남아 있으면 그 폴더에서 `docker compose down`으로 먼저 지우세요.
 
 Gradle toolchain이 JDK 25를 찾아 컴파일·실행하므로 JDK 25가 설치돼 있어야 합니다 (`JAVA_HOME`이 다른 버전이어도 됩니다).
 
@@ -385,6 +417,15 @@ ch7의 엔드포인트는 모두 동작합니다. `http/rag.http`에서 IntelliJ
 ch8의 엔드포인트는 모두 동작합니다. `http/tuning.http`(적재·비교·검색), `http/rag.http`(질의응답), `http/eval.http`(평가 실행)에서 IntelliJ HTTP Client로 바로 호출해 볼 수 있습니다.
 `/api/eval/run`은 `/ingest-all`로 적재한 뒤 호출하세요. 적재 전에는 모든 문항이 「확인할 수 없습니다」로 답해 함정 3문항만 통과합니다. 한 번에 OpenAI를 최대 임베딩 15회·채팅 27회 부르고 시간이 걸려, `eval.http`는 응답 대기 시간을 5분으로 늘려 둡니다.
 `/ingest-all`은 호출할 때마다 같은 청크를 새 id로 다시 저장합니다(중복 적재). 처음부터 다시 하려면 ch8 폴더에서 `docker compose exec pgvector psql -U rag -d ragdb -c "TRUNCATE vector_store"`로 비우세요.
+
+#### ch9
+
+| 메서드 | 경로 | 설명 |
+|---|---|---|
+| POST | `/api/expert/ingest` | 인스턴스 스펙·요금 문서(`docs/cloud-instances.txt`)를 빈 줄 기준 블록으로 나눠 적재 (긴 블록만 `TokenTextSplitter`로 추가 분할). `{"documents", "chunks"}` 반환 |
+| POST | `/api/expert/recommend` | JSON 본문 `{"vcpu", "memGb", "budget", "workload"}`(월 예산 USD·용도)로 근거 검색 → 구조화 판정(`entity()`) → 인용문 검증 → HITL 라우팅. `{"decision", "score", "reason", "evidences", "evidenceVerified", "warnings", "routing"}` 반환. `routing`은 score가 `expert.auto-approve-score`(80) 이상이면 `AUTO_APPROVE`, `expert.review-required-score`(50) 이상이면 `REVIEW_REQUIRED`, 미만이면 `HOLD` |
+
+ch9는 아직 begin 코드 상태라(실습하며 채움) 두 엔드포인트 모두 200 빈 응답입니다.
 
 ## 참고
 
