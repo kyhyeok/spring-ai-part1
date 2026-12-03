@@ -16,7 +16,16 @@ repositories {
     mavenCentral()
 }
 
+configurations {
+    mockitoAgent
+}
+
 dependencies {
+    // 버전은 Spring Boot BOM이 관리한다(5.23.0으로 해석됨)
+    mockitoAgent('org.mockito:mockito-core') {
+        transitive = false
+    }
+
     implementation 'org.springframework.boot:spring-boot-starter-web'
 
     // Spring AI BOM
@@ -43,6 +52,8 @@ dependencies {
 //   ./gradlew test           -> 평가 테스트 제외
 //   ./gradlew test -Peval    -> 평가 테스트 포함
 tasks.named('test') {
+    jvmArgs += "-javaagent:${configurations.mockitoAgent.asPath}"
+
     useJUnitPlatform {
         if (!project.hasProperty('eval')) {
             excludeTags 'eval'
