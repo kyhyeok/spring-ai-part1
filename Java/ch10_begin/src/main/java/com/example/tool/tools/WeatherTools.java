@@ -29,14 +29,17 @@ public class WeatherTools {
             "제주", "비, 기온 11도, 강풍 주의보"
     );
 
-    public String getCurrentWeather(String city) {
+	@Tool(description = "지정한 한국 도시의 현재 날씨를 조회한다. 도시명은 '서울', '부산', '제주' 중 하나여야 한다.")
+    public String getCurrentWeather(@ToolParam(description = "날씨를 조회할 도시명. 예: 서울") String city) {
         log.info("[Tool 호출] getCurrentWeather(city={})", city);   // 관측성 (교안 10장 4절)
-        String weather = null;
+        String weather = FAKE_WEATHER.get(city.trim());
 
         if (weather == null) {
             // 실패 시 폴백: LLM 이 처리할 수 있도록 명확한 메시지 반환
             return "'%s'의 날씨 정보를 찾을 수 없습니다. 서울, 부산, 제주만 조회 가능합니다.".formatted(city);
         }
+
+
         return "%s의 현재 날씨: %s".formatted(city, weather);
     }
 }

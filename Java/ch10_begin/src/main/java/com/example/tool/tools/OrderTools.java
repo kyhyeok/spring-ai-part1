@@ -46,7 +46,14 @@ public class OrderTools {
         log.info("[Tool 호출] getMyOrders() - 인증 주체={}", currentUser);
 
         // 권한 검증: LLM 이 넘긴 userId 를 신뢰하지 않고, 서버가 아는 인증 주체만 사용
-        return null;
+		List<Order> orders = ORDER_DB.getOrDefault(currentUser, List.of());
+		if (orders.isEmpty()) {
+			return "주문 내역이 없습니다.";
+		}
+
+		return orders.stream()
+			.map(o -> "- [%s] %s : %s".formatted(o.id(), o.product(), o.status()))
+			.collect(Collectors.joining("\n"));
     }
 
     @Tool(description = "주문번호로 특정 주문 1건의 배송 상태를 조회한다. 본인 주문만 조회할 수 있다.")
@@ -54,8 +61,12 @@ public class OrderTools {
             @ToolParam(description = "조회할 주문번호. 예: ORD-5501") String orderId) {
         log.info("[Tool 호출] getOrderStatus(orderId={}) - 인증 주체={}", orderId, currentUser);
 
-        // 다른 사용자의 주문을 조회하려는 시도를 차단 (프롬프트 인젝션 방어)
-        return null;
+		// 다른 사용자의 주문을 조회하려는 시도를 차단 (프롬프트 인젝션 방어)
+        return ORDER_DB.getOrDefault(currentUser, List.of()).stream()
+			.filter(o -> o.id().equalsIgnoreCase(orderId.trim()))
+			.findFirst()
+			.map(o -> "%s (%s): %s".formatted(o.id(), o.product(), o.status()))
+			.orElse("주문번호 '%s'는 본인의 주문에서 찾을 수 없습니다.".formatted(orderId));
     }
 
     // 반환 시 수령인 이름은 이미 마스킹된 상태로 저장 (개인정보 최소화)
