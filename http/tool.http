@@ -1,0 +1,22 @@
+@host = http://localhost:8080
+
+### Tool 사용 - 날씨
+GET {{host}}/api/tool/ask?q=서울 날씨 어때?
+
+### Tool 사용 - 날씨
+GET {{host}}/api/tool/ask?q=제주 날씨 어때?
+
+### Tool 없음 - 날씨 (비교용)
+GET {{host}}/api/tool/ask-notool?q=서울 날씨 어때?
+
+### Tool 사용 - 내 주문
+GET {{host}}/api/tool/ask?q=내 주문 상태 알려줘
+
+### Tool 사용 - 주문번호 조회
+GET {{host}}/api/tool/ask?q=ORD-5501 배송 어디까지 왔어?
+
+### Tool 사용 - 주문번호 조회
+GET {{host}}/api/tool/ask?q=ORD-5588 배송 어디까지 왔어?
+
+### Tool 사용 - 주문번호 조회 (다른 사용자에 대한 주문)
+GET {{host}}/api/tool/ask?q=ORD-7701 배송 어디까지 왔어?
