@@ -26,23 +26,34 @@ class ToolController(
 ) {
 
     // 두 종류의 Tool 을 등록한 ChatClient
-    private val toolChatClient: ChatClient? = null
+    private val toolChatClient: ChatClient = builder.clone()
+        .defaultSystem(TOOL_SYSTEM_PROMPT)
+        .defaultTools(weatherTools, orderTools)
+        .build()
 
     // 비교용 — Tool 없음
-    private val plainChatClient: ChatClient? = null
+    private val plainChatClient: ChatClient = builder.clone().build()
 
     @GetMapping("/api/tool/ask")
     fun ask(@RequestParam q: String): Map<String, Any> {
-        val answer: String? = null
+        val answer = toolChatClient.prompt().user(q).call().content()
         return mapOf("mode" to "WITH-TOOLS", "question" to q, "answer" to checkAnswer(answer))
     }
 
     @GetMapping("/api/tool/ask-notool")
     fun askWithoutTool(@RequestParam q: String): Map<String, Any> {
-        val answer: String? = null
+        val answer = plainChatClient.prompt().user(q).call().content()
         return mapOf("mode" to "NO-TOOLS", "question" to q, "answer" to checkAnswer(answer))
     }
 
     // Java의 Map.of는 null 값을 받지 않아 답변이 null이면 NPE(500)가 난다. 같은 동작을 위해 null이면 예외
     private fun checkAnswer(answer: String?): String = checkNotNull(answer) { "답변이 없습니다" }
 }
+
+// Java 텍스트 블록과 글자 단위로 같게: 공통 들여쓰기를 지우고 끝 줄바꿈을 붙인다
+// ("사실만으로답하고"의 띄어쓰기 누락도 Java 프롬프트 그대로 둔다)
+private val TOOL_SYSTEM_PROMPT = """
+    너는 친절한 고객 지원 도우미다.
+    날씨나 주문 조회가 필요하면 반드시 제공된 도구를 사용해라.
+    도구가 반환한 사실만으로답하고, 추측해서 답변하지 마라.
+    """.trimIndent() + "\n"

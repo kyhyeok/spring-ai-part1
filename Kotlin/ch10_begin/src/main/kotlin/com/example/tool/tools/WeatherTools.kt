@@ -1,6 +1,8 @@
 package com.example.tool.tools
 
 import org.slf4j.LoggerFactory
+import org.springframework.ai.tool.annotation.Tool
+import org.springframework.ai.tool.annotation.ToolParam
 import org.springframework.stereotype.Component
 
 /**
@@ -15,14 +17,14 @@ import org.springframework.stereotype.Component
 @Component
 class WeatherTools {
 
-    fun getCurrentWeather(city: String): String {
+    @Tool(description = "지정한 한국 도시의 현재 날씨를 조회한다. 도시명은 '서울', '부산', '제주' 중 하나여야 한다.")
+    fun getCurrentWeather(@ToolParam(description = "날씨를 조회할 도시명. 예: 서울") city: String): String {
         log.info("[Tool 호출] getCurrentWeather(city={})", city)   // 관측성 (교안 10장 4절)
-        val weather: String? = null
+        // trim 기준은 Java String.trim()과 같게 (코드값 ' ' 이하만 제거)
+        // 실패 시 폴백: LLM 이 처리할 수 있도록 명확한 메시지 반환
+        val weather = FAKE_WEATHER[city.trim { it <= ' ' }]
+            ?: return "'$city'의 날씨 정보를 찾을 수 없습니다. 서울, 부산, 제주만 조회 가능합니다."
 
-        if (weather == null) {
-            // 실패 시 폴백: LLM 이 처리할 수 있도록 명확한 메시지 반환
-            return "'$city'의 날씨 정보를 찾을 수 없습니다. 서울, 부산, 제주만 조회 가능합니다."
-        }
         // `$city의`는 한글까지 식별자로 읽히므로 중괄호로 끊는다
         return "${city}의 현재 날씨: $weather"
     }

@@ -22,22 +22,35 @@ class OrderTools(
 ) {
 
     @Tool(description = "현재 로그인한 사용자 본인의 최근 주문 내역과 배송 상태를 조회한다.")
-    fun getMyOrders(): String? {
+    fun getMyOrders(): String {
         log.info("[Tool 호출] getMyOrders() - 인증 주체={}", currentUser)
 
         // 권한 검증: LLM 이 넘긴 userId 를 신뢰하지 않고, 서버가 아는 인증 주체만 사용
-        return null
+        val orders = ordersOfCurrentUser()
+        if (orders.isEmpty()) {
+            return "주문 내역이 없습니다."
+        }
+
+        return orders.joinToString("\n") { "- [${it.id}] ${it.product} : ${it.status}" }
     }
 
     @Tool(description = "주문번호로 특정 주문 1건의 배송 상태를 조회한다. 본인 주문만 조회할 수 있다.")
     fun getOrderStatus(
         @ToolParam(description = "조회할 주문번호. 예: ORD-5501") orderId: String,
-    ): String? {
+    ): String {
         log.info("[Tool 호출] getOrderStatus(orderId={}) - 인증 주체={}", orderId, currentUser)
 
         // 다른 사용자의 주문을 조회하려는 시도를 차단 (프롬프트 인젝션 방어)
-        return null
+        // trim 기준은 Java String.trim()과 같게 (코드값 ' ' 이하만 제거)
+        val id = orderId.trim { it <= ' ' }
+        val order = ordersOfCurrentUser().firstOrNull { it.id.equals(id, ignoreCase = true) }
+            ?: return "주문번호 '$orderId'는 본인의 주문에서 찾을 수 없습니다."
+
+        return "${order.id} (${order.product}): ${order.status}"
     }
+
+    // 인증 주체 본인의 주문만 (주문이 없는 사용자는 빈 목록)
+    private fun ordersOfCurrentUser(): List<Order> = ORDER_DB[currentUser].orEmpty()
 
     // 반환 시 수령인 이름은 이미 마스킹된 상태로 저장 (개인정보 최소화)
     private data class Order(val id: String, val product: String, val status: String, val maskedReceiver: String)
