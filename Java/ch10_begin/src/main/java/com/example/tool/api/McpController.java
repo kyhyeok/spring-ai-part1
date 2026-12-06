@@ -1,6 +1,7 @@
 package com.example.tool.api;
 
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.ToolCallbackProvider;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -22,18 +23,37 @@ import java.util.Map;
 @RestController
 public class McpController {
 
-    private final ChatClient.Builder builder;
-    // spring-ai-starter-mcp-client 가 활성화되면 ToolCallbackProvider 빈이 등록된다.
-    private final ObjectProvider<ToolCallbackProvider> mcpToolProvider;
+	private final ChatClient.Builder builder;
+	// spring-ai-starter-mcp-client 가 활성화되면 ToolCallbackProvider 빈이 등록된다.
+	private final ObjectProvider<ToolCallbackProvider> mcpToolProvider;
 
-    public McpController(ChatClient.Builder builder,
-                         ObjectProvider<ToolCallbackProvider> mcpToolProvider) {
-        this.builder = builder;
-        this.mcpToolProvider = mcpToolProvider;
-    }
+	public McpController(ChatClient.Builder builder,
+		ObjectProvider<ToolCallbackProvider> mcpToolProvider) {
+		this.builder = builder;
+		this.mcpToolProvider = mcpToolProvider;
+	}
 
-    @GetMapping("/api/mcp/ask")
-    public Map<String, Object> ask(@RequestParam String q) {
-        return null;
-    }
+	@GetMapping("/api/mcp/ask")
+	public Map<String, Object> ask(@RequestParam String q) {
+		ToolCallbackProvider mcpTools = mcpToolProvider.getIfAvailable();
+
+		if (mcpTools == null) {
+			return Map.of("question", q,
+				"note", "MCP 도구를 찾을 수 없습니다. MCP_ENABLED=true와 Node.js(npx)가 설치되어 있는지, 확인해 보시기 바랍니다.");
+		} else {
+			ToolCallback[] toolCallbacks = mcpTools.getToolCallbacks();
+			for (int i = 0; i < toolCallbacks.length; i++) {
+				System.out.println("---------------");
+				System.out.println(i + ") " + toolCallbacks[i].getToolDefinition().name());
+			}
+		}
+
+		ChatClient chatClient = builder.clone()
+			.defaultTools(mcpTools)
+			.build();
+
+		String answer = chatClient.prompt().user(q).call().content();
+
+		return Map.of("mode", "MCP", "question", q, "answer", answer);
+	}
 }
