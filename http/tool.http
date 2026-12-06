@@ -20,3 +20,9 @@ GET {{host}}/api/tool/ask?q=ORD-5588 배송 어디까지 왔어?
 
 ### Tool 사용 - 주문번호 조회 (다른 사용자에 대한 주문)
 GET {{host}}/api/tool/ask?q=ORD-7701 배송 어디까지 왔어?
+
+### MCP - 파일 목록
+GET {{host}}/api/mcp/ask?q=/tmp/mcp-docs 폴더에 어떤 파일이 있어?
+
+### MCP - 파일 내용 요약
+GET {{host}}/api/mcp/ask?q=/tmp/mcp-docs 폴더에 있는 파일 내용을 요약해줘
