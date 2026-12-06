@@ -27,7 +27,8 @@ spring-ai-part1/
 │   ├── ch7_begin/
 │   ├── ch8_begin/
 │   ├── ch9_begin/
-│   └── ch10_begin/
+│   ├── ch10_begin/
+│   └── ch11_begin/
 └── Kotlin/
     ├── ch3_begin/     # Java 원본을 Kotlin으로 변환
     ├── ch4_begin/
@@ -36,7 +37,8 @@ spring-ai-part1/
     ├── ch7_begin/
     ├── ch8_begin/
     ├── ch9_begin/
-    └── ch10_begin/
+    ├── ch10_begin/
+    └── ch11_begin/
 ```
 
 | 폴더 | 언어 | 챕터 | 내용 |
@@ -57,6 +59,8 @@ spring-ai-part1/
 | [Kotlin/ch9_begin](Kotlin/ch9_begin) | Kotlin | ch9 | 위 Java 프로젝트의 Kotlin 변환본 (같은 API, Kotlin답게 다듬음) |
 | [Java/ch10_begin](Java/ch10_begin) | Java | ch10 | Tool Calling과 MCP — `@Tool`로 자바 메서드를 LLM이 호출하는 도구로 노출(가짜 날씨 API, 주문 조회 — 권한 검증은 도구 안에서, 수령인 이름 마스킹), 도구 유무 답변 비교, MCP 클라이언트(stdio, 파일시스템 MCP 서버)로 코드 없이 외부 도구 연결 (실습 진행 중) |
 | [Kotlin/ch10_begin](Kotlin/ch10_begin) | Kotlin | ch10 | 위 Java 프로젝트의 Kotlin 변환본 (같은 API, Kotlin답게 다듬음) |
+| [Java/ch11_begin](Java/ch11_begin) | Java | ch11 | 멀티모달 입력 처리 — 같은 패턴(주입받아 `call()`)으로 이미지·음성 다루기: 이미지 생성(`ImageModel`), Vision 이미지 설명과 영수증 이미지 → 구조화 객체(`ChatClient` media 첨부 + `entity()`), STT(음성 → 텍스트, 한국어 지정)·TTS(텍스트 → mp3), 샘플 이미지·음성 포함 (실습 진행 중) |
+| [Kotlin/ch11_begin](Kotlin/ch11_begin) | Kotlin | ch11 | 위 Java 프로젝트의 Kotlin 변환본 (같은 API, Kotlin답게 다듬음) |
 
 각 폴더는 독립된 프로젝트입니다. ch3~ch5는 Maven, ch6부터는 Gradle을 씁니다.
 IntelliJ에서는 폴더 안의 `pom.xml`(Maven) 또는 `build.gradle`·`build.gradle.kts`(Gradle)를 프로젝트로 열면 됩니다.
@@ -247,6 +251,17 @@ ch10 Kotlin에서 추가로 다듬은 점 (외부 동작은 Java와 동일):
 - 날씨 조회 실패 분기를 `if (weather == null) return ...` 대신 `?: return`으로
 - `McpController.ask`: `if (mcpTools == null) { return ... } else { for (int i ...) }` → `getIfAvailable() ?: return mapOf(...)` + `toolCallbacks.forEachIndexed { }` (표준 출력까지 같음). 응답에 나가는 note 문구는 파일 최상위 `const val`로 두고 쉼표 위치까지 Java와 같게
 
+#### ch11
+
+| Java | Kotlin |
+|---|---|
+| `record Receipt(String storeName, String date, Integer totalAmount, List<String> items)` (`VisionService`, 영수증 `entity()` 대상) | `data class Receipt` — 네 필드와 `items` 원소까지 nullable(`List<String?>?`). LLM이 값을 null로 주거나 빼도 Java처럼 null을 담음 (jackson-module-kotlin은 목록 원소의 null도 검사하므로 원소도 nullable). 대신 `entity()`가 프롬프트에 붙이는 JSON 스키마가 Java와 다름: Spring AI `KotlinModule`이 Kotlin nullable 여부로 정해 `required`가 없고 타입이 `["string", "null"]` 같은 형태 (Java는 네 필드 모두 `required`, 단일 타입. 원소 타입 `items.items`는 같음). 모두 non-null로 두면 스키마는 같아지지만 null·누락 값에서 Kotlin만 500이라, 읽을 수 없는 항목이 흔한 영수증에는 null 허용을 택함 (ch4 `confidence: Double?`와 같은 쪽). `@JsonProperty(required = true)`를 붙여도 null 포함 타입이 남아 같아지지 않음. begin에서는 `entity()`를 부르지 않아 아직 차이가 없음 |
+| 빈자리 `ImageResponse res = null;` 뒤 `res == null \|\| res.getResult() == null \|\| res.getResult().getOutput() == null`이면 예외 (`ImageGenService.generate`) | `val res: ImageResponse? = null` + `checkNotNull(res?.result) { ... }` — 같은 `IllegalStateException`·메시지. `getResult()`는 `@Nullable`이지만 `ImageGeneration.getOutput()`은 `@NullMarked` 패키지의 non-null이라 따로 확인하지 않음. 두 번째 예외(URL·base64 둘 다 없음)는 `error(...)` |
+| `imageUrl == null \|\| imageUrl.isBlank()` (`generate`) | private 확장 함수 `isNullOrJavaBlank()` — Java `isBlank()`와 같은 `Character.isWhitespace` 기준 (Kotlin `isNullOrBlank()`는 NBSP 등도 공백으로 봄, ch7·ch8 관례) |
+| `return null` 빈자리 (컨트롤러 5개 핸들러, `describe`·`extractReceipt`·`transcribe`) | 반환형 nullable (`Map<String, Any>?`, `Receipt?`, `ResponseEntity<ByteArray>?`, `String?`) — 지금은 모든 엔드포인트가 200 빈 응답으로 Java와 같음 |
+| `speak()`의 `speechModel.call(text)` (`byte[]`) | `ByteArray` non-null — `OpenAiAudioSpeechModel.call(String)`이 `@NullMarked` 패키지의 non-null 반환 |
+| multipart 핸들러의 `throws IOException` | 생략 — Kotlin에는 checked 예외가 없고 Spring은 리플렉션으로 호출 |
+
 ## 실행 방법
 
 ### 1. OpenAI API 키 설정
@@ -285,7 +300,7 @@ cd Java/ch4_begin      # 챕터 폴더로 이동 (Kotlin 버전은 cd Kotlin/ch4
 ./mvnw spring-boot:run
 ```
 
-웹 프로젝트(ch3~ch5, ch7~ch10)는 모두 기본 포트 8080을 사용합니다. 동시에 띄우려면 한쪽을 `./mvnw spring-boot:run -Dspring-boot.run.arguments=--server.port=8081`로 실행하세요.
+웹 프로젝트(ch3~ch5, ch7~ch11)는 모두 기본 포트 8080을 사용합니다. 동시에 띄우려면 한쪽을 `./mvnw spring-boot:run -Dspring-boot.run.arguments=--server.port=8081`로 실행하세요.
 
 ch6은 Gradle 프로젝트이고, 웹 서버 없이 데모 결과를 콘솔에 출력하고 끝나는 CLI 앱입니다. `--demo`로 데모를 고릅니다 (생략하면 `similarity`).
 
@@ -349,6 +364,15 @@ MCP_ENABLED=true ./gradlew bootRun     # 다른 폴더를 쓰려면 MCP_FS_PATH=
 ```
 
 `MCP_FS_PATH` 폴더가 없거나 열 수 없으면 MCP 서버가 `None of the specified directories are accessible`을 남기고 바로 종료하고, 앱은 MCP 클라이언트 초기화를 20초 기다리다 시작에 실패합니다(`Client failed to initialize`). Node.js(`npx`)가 없을 때도 같은 방식으로 시작에 실패합니다(`/api/mcp/ask`의 note 안내는 MCP가 꺼져 있을 때만 나옵니다). 상대 경로는 앱 프로세스의 작업 폴더(`./gradlew bootRun`이면 프로젝트 폴더, IntelliJ면 실행 구성의 Working directory) 기준으로 풀리므로 `MCP_FS_PATH`에는 절대 경로를 넣는 편이 안전합니다.
+
+ch11도 Gradle 웹 프로젝트(기본 포트 8080)이고 DB가 필요 없습니다. 대신 OpenAI 계정에 Vision(`gpt-4o-mini`)·이미지 생성(`gpt-image-1-mini`)·STT(`whisper-1`)·TTS(`gpt-4o-mini-tts`) 모델을 쓸 권한이 있어야 합니다.
+
+```bash
+cd Java/ch11_begin     # Kotlin 버전은 cd Kotlin/ch11_begin
+./gradlew bootRun
+```
+
+업로드 파일은 25MB까지 받습니다(`spring.servlet.multipart.*`). 실습용 샘플(영수증 이미지 2장, 음성 3개)은 `src/main/resources/samples/`에 있습니다.
 
 Gradle toolchain이 JDK 25를 찾아 컴파일·실행하므로 JDK 25가 설치돼 있어야 합니다 (`JAVA_HOME`이 다른 버전이어도 됩니다).
 
@@ -490,6 +514,18 @@ ch9의 엔드포인트는 모두 동작합니다. `http/expert.http`에서 Intel
 도구는 날씨(서울·부산·제주 고정 데이터)와 주문 조회 두 종류입니다. 주문 도구는 LLM이 넘긴 사용자 ID를 믿지 않고 서버가 아는 인증 주체(`demo.current-user`, 기본 `user-1024`)의 주문만 조회하도록 만듭니다(교안 10장 4절).
 ch10의 엔드포인트는 모두 동작합니다. `http/tool.http`(도구 사용·미사용 비교, 다른 사용자 주문 조회 차단, MCP 파일 목록·내용 요약)에서 IntelliJ HTTP Client로 바로 호출해 볼 수 있습니다. MCP 요청은 질문에 기본 폴더 `/tmp/mcp-docs`를 적어 두었으니, `MCP_FS_PATH`를 바꾸면 질문의 경로도 바꾸세요(MCP 서버는 허용한 폴더 밖 경로를 거부합니다).
 `/api/tool/ask`는 도구 호출이 한 차례면(한 응답에서 여러 도구를 함께 불러도) OpenAI 채팅을 2회(도구 판단 + 최종 답변) 부르고, 모델이 도구를 이어서 다시 부르면 그만큼 늘어납니다. `/ask-notool`은 1회입니다. `/api/mcp/ask`도 같은 방식이며, 요청마다 MCP 서버가 제공하는 도구 이름 목록(파일시스템 서버는 16개)을 표준 출력에 찍습니다.
+
+#### ch11
+
+| 메서드 | 경로 | 설명 |
+|---|---|---|
+| GET | `/api/image?prompt=...` | 프롬프트로 이미지 생성(`ImageModel`). 응답이 base64면 파일로 저장해 경로를 돌려줌 |
+| POST | `/api/vision/describe` | multipart `file`(이미지)을 Vision 모델에 첨부해 설명 |
+| POST | `/api/vision/receipt` | multipart `file`(영수증 이미지) → 구조화 객체 `{"storeName", "date", "totalAmount", "items"}` (`entity()`) |
+| POST | `/api/stt` | multipart `file`(음성) → 텍스트 (한국어 지정) |
+| GET | `/api/tts?text=...` | 텍스트 → 음성(mp3) |
+
+ch11은 아직 begin 코드 상태라(실습하며 채움) 모든 엔드포인트가 OpenAI를 부르지 않고 200 빈 응답을 돌려줍니다. `prompt`·`text`·`file`이 없으면 400, 25MB를 넘는 파일은 413입니다.
 
 ## 참고
 
