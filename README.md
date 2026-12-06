@@ -232,12 +232,12 @@ ch9 Kotlin에서 추가로 다듬은 점 (외부 동작은 Java와 동일):
 |---|---|
 | `spring-ai-starter-mcp-client` (`build.gradle`) | 같은 스타터에서 `jackson-dataformat-yaml`(Jackson 3)을 `exclude` — `spring-ai-client-chat`은 `json-schema-validator`에서 이 모듈을 빼 두었지만 MCP SDK(`mcp-json-jackson3`) 경로는 빼지 않는다. Java의 dependency-management 플러그인은 이 제외를 적용해 런타임에 없고, Gradle 기본 해석을 쓰는 Kotlin 빌드에서는 남는다. 남으면 Spring MVC가 YAML 변환기를 등록해 `Accept: application/yaml` 요청의 오류 응답이 Java(빈 본문)와 달리 YAML 본문이 되므로 뺀다. 그래서 실행 jar 라이브러리는 Kotlin 모듈 하나만 빼고 Java와 같음 |
 | `getOrderStatus(@ToolParam(...) String orderId)`, `getCurrentWeather(@ToolParam(...) String city)` (도구 파라미터) | `orderId: String`·`city: String` non-null (요청 DTO non-null 관례, ch3·ch9). 도구 정의(이름·설명·입력 스키마 `required`)는 Java와 글자 단위로 같음. LLM이 인자를 빼거나 null로 보내면 (주문이 없는 사용자의 `getOrderStatus`를 빼고) 둘 다 `ToolExecutionException`이고, 기본 설정(`spring.ai.tools.throw-exception-on-error=false`)에서는 그 메시지가 도구 결과로 모델에 전달되어 HTTP는 200. 다른 점은 셋: Java는 `[Tool 호출]` 로그를 남긴 뒤 `trim()`에서 NPE, Kotlin은 메서드에 들어가기 전에 NPE라 로그가 없음 / 모델이 받는 메시지가 Java `Cannot invoke "String.trim()" ...`, Kotlin `Parameter specified as non-null is null: ...` / 주문이 없는 사용자의 `getOrderStatus`는 Java가 `filter`를 돌지 않아 `주문번호 'null'는 ...` 정상 문구를 돌려줌 (모의 서버로 확인) |
-| `Map.of(..., "answer", answer)` — `content()` 결과가 null이면 NPE(500) (`/api/tool/ask`·`/ask-notool`) | `checkAnswer(answer)` — `content()`가 JSpecify `@Nullable`이라 null이면 `checkNotNull`로 500 (ch5·ch7 관례). OpenAI가 내용 없이(`content: null`) 답하면 Spring AI가 `""`로 넘겨 둘 다 200에 빈 `answer` (모의 서버로 확인) |
+| `Map.of(..., "answer", answer)` — `content()` 결과가 null이면 NPE(500) (`/api/tool/ask`·`/ask-notool`·`/api/mcp/ask`) | `checkAnswer(answer)` — `content()`가 JSpecify `@Nullable`이라 null이면 `checkNotNull`로 500 (ch5·ch7 관례). OpenAI가 내용 없이(`content: null`) 답하면 Spring AI가 `""`로 넘겨 둘 다 200에 빈 `answer` (모의 서버로 확인) |
 | 텍스트 블록 시스템 프롬프트 (`toolChatClient`) | `"""...""".trimIndent() + "\n"` 파일 최상위 상수 — 끝 줄바꿈까지 Java와 글자 단위로 같음 (ch4·ch7 관례). 「사실만으로답하고」의 띄어쓰기 누락도 프롬프트 문구라 그대로 둠 |
 | `city.trim()`, `orderId.trim()` (`WeatherTools`·`OrderTools`) | `trim { it <= ' ' }` — Kotlin `trim()`은 NBSP 등도 지우므로 Java `String.trim()` 기준(코드값 `' '` 이하만 제거)으로 맞춤 (ch6~ch8 관례). 공백·탭·줄바꿈·NBSP 인자로 결과가 같음을 확인 |
 | `o.id().equalsIgnoreCase(orderId.trim())` + `stream().filter().findFirst().map().orElse()` (`getOrderStatus`) | `it.id.equals(id, ignoreCase = true)` + `firstOrNull { } ?: return` — JVM에서는 `equalsIgnoreCase`를 그대로 부름 |
 | `"%s의 현재 날씨: %s".formatted(city, weather)` (`WeatherTools`) | `"${city}의 현재 날씨: $weather"` — `$city의`라고 쓰면 한글까지 식별자로 읽혀 컴파일 오류라 중괄호로 끊음 |
-| `Map.of("mode", ..., "question", q, "answer", answer)` 응답 | `mapOf(...)` — JSON 키 순서가 선언 순서로 고정 (Java `Map.of`는 실행마다 다름, 내용은 같음) |
+| `Map.of("mode", ..., "question", q, "answer", answer)` 응답, `/api/mcp/ask`의 `Map.of("question", q, "note", ...)` | `mapOf(...)` — JSON 키 순서가 선언 순서로 고정 (Java `Map.of`는 실행마다 다름, 내용은 같음) |
 | `private record Order(...)` + `static final Map<String, List<Order>> ORDER_DB`, `FAKE_WEATHER` | `private data class Order` + `companion object`의 `ORDER_DB`·`FAKE_WEATHER` (`mapOf`·`listOf` 읽기 전용) |
 
 ch10 Kotlin에서 추가로 다듬은 점 (외부 동작은 Java와 동일):
@@ -245,6 +245,7 @@ ch10 Kotlin에서 추가로 다듬은 점 (외부 동작은 Java와 동일):
 - 인증 주체의 주문 조회 `ORDER_DB.getOrDefault(currentUser, List.of())`를 private 함수 `ordersOfCurrentUser()`(`ORDER_DB[currentUser].orEmpty()`)로
 - 주문 목록 `Collectors.joining("\n")` → `joinToString("\n") { ... }`, 주문번호 `trim`은 `filter` 밖에서 한 번만 계산 (Java는 주문마다 다시 계산)
 - 날씨 조회 실패 분기를 `if (weather == null) return ...` 대신 `?: return`으로
+- `McpController.ask`: `if (mcpTools == null) { return ... } else { for (int i ...) }` → `getIfAvailable() ?: return mapOf(...)` + `toolCallbacks.forEachIndexed { }` (표준 출력까지 같음). 응답에 나가는 note 문구는 파일 최상위 `const val`로 두고 쉼표 위치까지 Java와 같게
 
 ## 실행 방법
 
@@ -346,6 +347,8 @@ MCP 클라이언트(`/api/mcp/ask`)는 기본으로 꺼져 있습니다(`spring.
 mkdir -p /tmp/mcp-docs
 MCP_ENABLED=true ./gradlew bootRun     # 다른 폴더를 쓰려면 MCP_FS_PATH=/경로 를 함께 지정
 ```
+
+`MCP_FS_PATH` 폴더가 없거나 열 수 없으면 MCP 서버가 `None of the specified directories are accessible`을 남기고 바로 종료하고, 앱은 MCP 클라이언트 초기화를 20초 기다리다 시작에 실패합니다(`Client failed to initialize`). Node.js(`npx`)가 없을 때도 같은 방식으로 시작에 실패합니다(`/api/mcp/ask`의 note 안내는 MCP가 꺼져 있을 때만 나옵니다). 상대 경로는 앱 프로세스의 작업 폴더(`./gradlew bootRun`이면 프로젝트 폴더, IntelliJ면 실행 구성의 Working directory) 기준으로 풀리므로 `MCP_FS_PATH`에는 절대 경로를 넣는 편이 안전합니다.
 
 Gradle toolchain이 JDK 25를 찾아 컴파일·실행하므로 JDK 25가 설치돼 있어야 합니다 (`JAVA_HOME`이 다른 버전이어도 됩니다).
 
@@ -482,11 +485,11 @@ ch9의 엔드포인트는 모두 동작합니다. `http/expert.http`에서 Intel
 |---|---|---|
 | GET | `/api/tool/ask?q=...` | 도구(`WeatherTools`·`OrderTools`)를 등록한 ChatClient에 질문. 모델이 도구 호출을 요청하면 앱이 실행해 결과를 넣고 다시 호출(LLM 호출 2회). `{"mode": "WITH-TOOLS", "question", "answer"}` 반환 |
 | GET | `/api/tool/ask-notool?q=...` | 비교용 — 도구 없이 답변(실시간 날씨·주문 데이터를 가져오지 못함). `{"mode": "NO-TOOLS", "question", "answer"}` 반환 |
-| GET | `/api/mcp/ask?q=...` | MCP 서버(파일시스템)가 제공하는 도구로 답변. `MCP_ENABLED=true`와 Node.js가 필요 |
+| GET | `/api/mcp/ask?q=...` | MCP 서버(파일시스템)가 제공하는 도구로 답변. `MCP_ENABLED=true`와 Node.js가 필요. `{"mode": "MCP", "question", "answer"}` 반환. MCP가 꺼져 있으면 OpenAI를 부르지 않고 `{"question", "note"}`(켜는 방법 안내) 반환 |
 
 도구는 날씨(서울·부산·제주 고정 데이터)와 주문 조회 두 종류입니다. 주문 도구는 LLM이 넘긴 사용자 ID를 믿지 않고 서버가 아는 인증 주체(`demo.current-user`, 기본 `user-1024`)의 주문만 조회하도록 만듭니다(교안 10장 4절).
-`/api/tool/*`은 동작합니다. `http/tool.http`(도구 사용·미사용 비교, 다른 사용자 주문 조회 차단)에서 IntelliJ HTTP Client로 바로 호출해 볼 수 있습니다.
-`/api/tool/ask`는 도구 호출이 한 차례면(한 응답에서 여러 도구를 함께 불러도) OpenAI 채팅을 2회(도구 판단 + 최종 답변) 부르고, 모델이 도구를 이어서 다시 부르면 그만큼 늘어납니다. `/ask-notool`은 1회입니다. `/api/mcp/ask`는 아직 begin 코드 상태라(실습하며 채움) 200 빈 응답입니다.
+ch10의 엔드포인트는 모두 동작합니다. `http/tool.http`(도구 사용·미사용 비교, 다른 사용자 주문 조회 차단, MCP 파일 목록·내용 요약)에서 IntelliJ HTTP Client로 바로 호출해 볼 수 있습니다. MCP 요청은 질문에 기본 폴더 `/tmp/mcp-docs`를 적어 두었으니, `MCP_FS_PATH`를 바꾸면 질문의 경로도 바꾸세요(MCP 서버는 허용한 폴더 밖 경로를 거부합니다).
+`/api/tool/ask`는 도구 호출이 한 차례면(한 응답에서 여러 도구를 함께 불러도) OpenAI 채팅을 2회(도구 판단 + 최종 답변) 부르고, 모델이 도구를 이어서 다시 부르면 그만큼 늘어납니다. `/ask-notool`은 1회입니다. `/api/mcp/ask`도 같은 방식이며, 요청마다 MCP 서버가 제공하는 도구 이름 목록(파일시스템 서버는 16개)을 표준 출력에 찍습니다.
 
 ## 참고
 
